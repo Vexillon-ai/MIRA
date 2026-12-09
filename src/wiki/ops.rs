@@ -222,6 +222,33 @@ impl WikiOp {
             WikiOp::DeletePage    { path }        => path.clone(),
         }
     }
+
+    /// The `## Heading` a section-scoped op targets, if any — so a reviewer can
+    /// see WHERE on the page the change lands.
+    pub fn section(&self) -> Option<&str> {
+        match self {
+            WikiOp::UpdateSection { section, .. }
+            | WikiOp::AppendSection { section, .. }
+            | WikiOp::PromoteFact  { section, .. } => Some(section),
+            _ => None,
+        }
+    }
+
+    /// A human-readable preview of the proposed content — the actual text the op
+    /// would write — so a reviewer can see WHAT the change is, not just its kind
+    /// and page. `None` only for ops that carry no inline text of their own.
+    pub fn content_preview(&self) -> Option<String> {
+        match self {
+            WikiOp::WritePage     { body, .. }    => Some(body.clone()),
+            WikiOp::UpdateSection { body, .. }    => Some(body.clone()),
+            WikiOp::AppendSection { body, .. }    => Some(body.clone()),
+            WikiOp::LogEntry      { summary, .. } => Some(summary.clone()),
+            WikiOp::Supersede     { reason, .. }  => Some(format!("Mark page superseded: {reason}")),
+            WikiOp::PromoteFact   { memory_id, .. } =>
+                Some(format!("Promote memory fact {memory_id} into this section")),
+            WikiOp::DeletePage    { .. }          => None,
+        }
+    }
 }
 
 /// The wrapped form actually stored in the audit table.

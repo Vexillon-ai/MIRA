@@ -237,7 +237,7 @@ pub async fn providers_health(
                     base_url:      cc.base_url.clone(),
                     api_key:       cc.api_key.clone().unwrap_or_default(),
                     model:         cc.default_model.clone(),
-                    timeout_secs:  cc.timeout_secs,
+                    timeout_secs:  cc.timeout_secs.min(10), // bound: a down provider must not hang /health
                     auth_header:   auth,
                     extra_headers: vec![],
                     session_header: None,
@@ -259,6 +259,44 @@ pub async fn providers_health(
                 }));
             }
         }
+    }
+
+    // Named `openai_compat_extra` providers — one health card each, same probe
+    // as the catch-all above, so they're first-class alongside the built-ins.
+    for cc in &cfg.providers.openai_compat_extra {
+        if !cc.enabled || cc.name.is_empty() || cc.base_url.is_empty() { continue; }
+        let auth = match cc.auth_style.to_ascii_lowercase().as_str() {
+            "azure" | "azure_openai" | "api-key" | "api_key" => AuthHeader::AzureApiKey,
+            "none"  | "anonymous"                            => AuthHeader::None,
+            _                                                => AuthHeader::Bearer,
+        };
+        let has_key = cc.api_key.as_deref().map(|k| !k.is_empty()).unwrap_or(false);
+        if !(has_key || matches!(auth, AuthHeader::None)) { continue; }
+        let cfg_p = OpenAiCompatConfig {
+            provider_name: cc.name.clone(),
+            base_url:      cc.base_url.clone(),
+            api_key:       cc.api_key.clone().unwrap_or_default(),
+            model:         cc.default_model.clone(),
+            timeout_secs:  cc.timeout_secs.min(10), // bound: a down provider must not hang /health
+            auth_header:   auth,
+            extra_headers: vec![],
+            session_header: None,
+        };
+        let name  = cc.name.clone();
+        let url   = cc.base_url.clone();
+        let model = cc.default_model.clone();
+        futs.push(tokio::spawn(async move {
+            let client = OpenAiCompatClient::new(cfg_p);
+            let t0 = Instant::now();
+            let ok = client.health_check().await;
+            Some(ProviderHealth {
+                name,
+                healthy:    ok,
+                latency_ms: if ok { Some(t0.elapsed().as_millis() as u64) } else { None },
+                model,
+                url:        Some(url),
+            })
+        }));
     }
 
     let mut providers: Vec<ProviderHealth> = Vec::with_capacity(futs.len());
@@ -415,15 +453,20 @@ fn catalog_fetch_allowed(cfg: &crate::config::MiraConfig, slug: &str) -> bool {
         "groq"       => p.groq.enabled       && has_key(&p.groq.api_key),
         "xai"        => p.xai.enabled        && has_key(&p.xai.api_key),
         other => {
-            // Custom openai_compat provider surfaces under its configured name.
-            let cc = &p.openai_compat;
-            if cc.enabled && cc.name == other {
-                let auth_none = cc.auth_style.eq_ignore_ascii_case("none")
-                    || cc.auth_style.eq_ignore_ascii_case("anonymous");
-                has_key(&cc.api_key) || auth_none
-            } else {
-                true // unknown slug — let the handler try (preserves prior behaviour)
-            }
+            // The catch-all openai_compat provider OR a named `openai_compat_extra`
+            // entry, matched by its configured name.
+            let allowed = |cc: &crate::config::OpenAiCompatProviderConfig| -> Option<bool> {
+                if cc.name == other {
+                    let auth_none = cc.auth_style.eq_ignore_ascii_case("none")
+                        || cc.auth_style.eq_ignore_ascii_case("anonymous");
+                    Some(cc.enabled && (has_key(&cc.api_key) || auth_none))
+                } else {
+                    None
+                }
+            };
+            allowed(&p.openai_compat)
+                .or_else(|| p.openai_compat_extra.iter().find_map(allowed))
+                .unwrap_or(true) // unknown slug — let the handler try (preserves prior behaviour)
         }
     }
 }
@@ -946,9 +989,37 @@ pub async fn provider_catalog(
             fetch_ollama(client, url).await
         }
         other => {
-            return Err((StatusCode::NOT_FOUND,
-                format!("unknown provider slug '{other}' — supported: openai, anthropic, gemini, \
-                         deepseek, moonshot, groq, xai, openai_compat, lmstudio, openrouter, ollama")));
+            // A named `openai_compat_extra` provider — or the catch-all addressed
+            // by its configured name — resolve the entry by name and fetch its
+            // /v1/models, exactly like the "openai_compat" arm above.
+            let cc = if cfg.providers.openai_compat.name == other {
+                Some(&cfg.providers.openai_compat)
+            } else {
+                cfg.providers.openai_compat_extra.iter().find(|c| c.name == other)
+            };
+            match cc {
+                Some(p) if !p.base_url.is_empty() => {
+                    let auth = match p.auth_style.to_ascii_lowercase().as_str() {
+                        "azure" | "azure_openai" | "api-key" | "api_key" => AuthHeader::AzureApiKey,
+                        "none"  | "anonymous"                            => AuthHeader::None,
+                        _                                                => AuthHeader::Bearer,
+                    };
+                    let client = OpenAiCompatClient::new(OpenAiCompatConfig {
+                        provider_name: p.name.clone(),
+                        base_url:      p.base_url.clone(),
+                        api_key:       p.api_key.clone().unwrap_or_default(),
+                        model:         p.default_model.clone(),
+                        timeout_secs:  p.timeout_secs,
+                        auth_header:   auth,
+                        extra_headers: vec![],
+                        session_header: None,
+                    });
+                    client.fetch_model_ids().await
+                }
+                _ => return Err((StatusCode::NOT_FOUND,
+                    format!("unknown provider slug '{other}' — not a built-in provider or a \
+                             configured openai_compat entry"))),
+            }
         }
     };
 

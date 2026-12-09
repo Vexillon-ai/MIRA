@@ -822,6 +822,9 @@ impl MemorySystem {
         // The user EXPLICITLY asked to remember something this turn: bypass the
         // category/confidence privacy gates and record as `user_explicit`.
         explicit:           bool,
+        // Turn time (unix-ms) for knowledge-graph triple timestamps. None = now
+        // (the live path); the benchmark passes the historical turn date.
+        event_at:           Option<i64>,
     ) -> ExtractStats {
         use auto_extract::LlmMemoryExtractor;
 
@@ -840,11 +843,15 @@ impl MemorySystem {
         // correction reuses the same subject.attribute instead of drifting.
         let existing_keys = self.storage.lock().unwrap()
             .list_conflict_keys(user_id).unwrap_or_default();
-        let candidates = extractor.extract(
-            provider, user_msg, assistant_msg, eff_cats, eff_conf, &existing_keys,
+        // One combined extraction pass: flat facts + (when the graph is on)
+        // typed triples, from a single LLM call.
+        let (candidates, raw_triples) = extractor.extract_combined(
+            provider, user_msg, assistant_msg, eff_cats, eff_conf, &existing_keys, self.graph_enabled,
         ).await;
+        info!("auto_extract_llm: graph_enabled={} candidates={} raw_triples={}",
+              self.graph_enabled, candidates.len(), raw_triples.len());
         let n_candidates = candidates.len();
-        if candidates.is_empty() {
+        if candidates.is_empty() && raw_triples.is_empty() {
             return ExtractStats::default();
         }
 
@@ -899,28 +906,26 @@ impl MemorySystem {
             "auto_extract_llm: persisted {} memory updates for user '{}' (channel '{}')",
             written, user_id, channel,
         );
+
+        // Knowledge graph: persist the triples from the SAME extraction pass
+        // (gated on `memory.graph.enabled`). event_at = the turn's time — now on
+        // the live path, the historical date in the benchmark.
+        if self.graph_enabled && !raw_triples.is_empty() {
+            let ev = event_at.or_else(|| Some(chrono::Utc::now().timestamp_millis()));
+            let edges = self.store_triples(user_id, graph::triples_from_raw(raw_triples, ev));
+            if edges > 0 {
+                debug!("graph: stored {} edge(s) for user '{}'", edges, user_id);
+            }
+        }
+
         ExtractStats { written, candidates: n_candidates }
     }
 
-    // Extract typed triples from one turn and persist them to the knowledge
-    // graph. Resolves each triple's subject/object to
-    // `kg_entities` (creating as needed) and inserts a `kg_edges` row.
-    //     // Caller-gated by `memory.graph.enabled` — this runs alongside, not
-    // instead of, flat extraction during  so the two can be A/B'd.
-    // `event_at` (unix-ms) is the turn's date when known. Non-fatal: per-triple
-    // errors log and continue. Returns the number of edges stored.
-    pub async fn graph_extract_and_store(
-        &self,
-        provider:      &std::sync::Arc<dyn crate::providers::ModelProvider>,
-        user_msg:      &str,
-        assistant_msg: &str,
-        user_id:       &str,
-        event_at:      Option<i64>,
-    ) -> usize {
-        let triples = graph::extract_triples(provider, user_msg, assistant_msg, event_at).await;
-        if triples.is_empty() {
-            return 0;
-        }
+    // Persist already-extracted knowledge-graph triples (from the combined
+    // extraction pass): resolve each triple's subject/object to `kg_entities`
+    // (creating as needed) and insert a `kg_edges` row. Non-fatal per triple.
+    // Returns the number of edges stored.
+    fn store_triples(&self, user_id: &str, triples: Vec<graph::Triple>) -> usize {
         let mut stored = 0usize;
         for t in triples {
             let store = self.storage.lock().unwrap();
@@ -940,9 +945,6 @@ impl MemorySystem {
                 Ok(_)  => stored += 1,
                 Err(e) => debug!("graph: edge write failed: {}", e),
             }
-        }
-        if stored > 0 {
-            debug!("graph: stored {} edges for user '{}'", stored, user_id);
         }
         stored
     }
@@ -1634,7 +1636,7 @@ mod tests {
         assert!(mem.memory_history(orange_id, false).unwrap().is_empty(), "non-admin history excludes the deleted chain");
     }
 
-    // ── Standing conflict-resolution matrix (followups 2–6) ──────────────────
+    // ── Standing conflict-resolution matrix ──────────────────
     // Replays the {subject, attribute, content, cardinality, grounding} the
     // extractor would emit for each live case, and asserts the final live set.
     // The invariant: NEVER supersede unless the key matches exactly, the attribute

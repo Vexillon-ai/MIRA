@@ -230,7 +230,7 @@ pub async fn pre_hook_detailed(
     // This convenience wrapper keeps the explicit unavailable notice (the voice
     // suppression is applied only on the core path that knows the channel) and
     // the builtin-only store, which keys on the UUID — no username/email needed.
-    pre_hook_via_router(&router, user_id, group_ids, input, top_k, true, None, None).await
+    pre_hook_via_router(&router, user_id, group_ids, input, top_k, true, None, None, Some(memory)).await
 }
 
 /// Recall through an explicit router (the configured provider set, B2d). This
@@ -250,6 +250,10 @@ pub async fn pre_hook_via_router(
     // `user_id_field = username|email` can send that instead of the UUID.
     username: Option<&str>,
     email: Option<&str>,
+    // The builtin MemorySystem, for the knowledge-graph read (exact set-
+    // membership context for counting/aggregation). `None` skips it; it is also
+    // a no-op when `memory.graph.enabled` is off or nothing matches.
+    graph_memory: Option<&Arc<MemorySystem>>,
 ) -> MemoryContextResult {
     use crate::memory::provider::MemoryQuery;
     let mut q = MemoryQuery::new(user_id, input, top_k);
@@ -266,16 +270,49 @@ pub async fn pre_hook_via_router(
         .filter_map(|f| provenance_fact_id(f.provenance.as_deref())
             .map(|id| (id, f.content.clone())))
         .collect();
-    if recalled.is_empty() {
+    // Knowledge-graph context: the COMPLETE edge set for entities the question
+    // matches (exact counting/aggregation input). No-op unless the graph is on,
+    // populated, and the question matches something.
+    let graph_block = graph_memory
+        .map(|gm| render_graph_context(gm, user_id, input))
+        .unwrap_or_default();
+    if recalled.is_empty() && graph_block.is_empty() {
         return MemoryContextResult { block: String::new(), served, unavailable, served_facts };
     }
     debug!(
-        "Memory pre-hook: {} facts, {} unavailable for user '{}'",
-        recalled.facts.len(), recalled.unavailable.len(), user_id,
+        "Memory pre-hook: {} facts, {} unavailable, graph={} for user '{}'",
+        recalled.facts.len(), recalled.unavailable.len(), !graph_block.is_empty(), user_id,
     );
-    MemoryContextResult {
-        block: render_recalled(&recalled, include_unavailable), served, unavailable, served_facts,
+    let block = if recalled.is_empty() {
+        graph_block
+    } else {
+        format!("{}{}", render_recalled(&recalled, include_unavailable), graph_block)
+    };
+    MemoryContextResult { block, served, unavailable, served_facts }
+}
+
+const GRAPH_CONTEXT_MAX_LINES: usize = 200;
+
+/// Render the knowledge-graph context block for a query: the complete edge set
+/// for every entity the question matches. Empty when the graph is off/empty or
+/// nothing matches.
+fn render_graph_context(memory: &Arc<MemorySystem>, user_id: &str, input: &str) -> String {
+    let lines = memory.graph_context_for_query(input, user_id, GRAPH_CONTEXT_MAX_LINES);
+    if lines.is_empty() {
+        return String::new();
     }
+    let mut out = String::from(
+        "\n\n[Exact records from your knowledge graph for the entities this question is about — \
+         this is the COMPLETE set for the matched subjects (not a sample), so you may count, \
+         total, sum or list from it precisely:\n"
+    );
+    for l in lines {
+        out.push_str("- ");
+        out.push_str(&l);
+        out.push('\n');
+    }
+    out.push_str("]\n");
+    out
 }
 
 // Softened, trust-tiered framing for recalled notes. Drops the old "facts

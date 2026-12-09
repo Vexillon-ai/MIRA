@@ -269,20 +269,15 @@ async fn run_one_question(
                     // The benchmark always uses the LLM extractor (MIRA's best
                     // memory), regardless of the deployment's configured mode,
                     // so the number reflects capability not a degraded config.
+                    // One combined extraction pass: flat facts + (when the graph
+                    // is enabled) typed triples from a single LLM call — the exact
+                    // path production uses. event_at = the historical turn date so
+                    // graph edges carry the right timestamp.
                     stored += memory.auto_extract_llm_and_store(
                         extract_provider, &user_msg, assistant_msg,
                         BENCH_USER, BENCH_CHANNEL, None, None, &cats, min_conf, false,
+                        parse_bench_date(date),
                     ).await.written;
-
-                    // Knowledge-graph population — runs alongside flat
-                    // extraction so the two can be A/B'd. Off unless the config
-                    // flag is set; uses the same extraction model.
-                    if config.memory.graph.enabled {
-                        let event_at = parse_bench_date(date);
-                        memory.graph_extract_and_store(
-                            extract_provider, &user_msg, assistant_msg, BENCH_USER, event_at,
-                        ).await;
-                    }
 
                     if wiki_enabled {
                         crate::agent::wiki_hook::run_wiki_extraction_with_context(

@@ -8,17 +8,22 @@
 //! delivers it, so nothing is lost to a transient failure:
 //!
 //! * **success** — the row is deleted (delivered).
-//! * **5xx / transport error** — retryable; the row's `attempts` increments and
-//!   it's re-tried with exponential backoff, up to `max_attempts` (then
-//!   `exhausted`, with a warning).
+//! * **5xx / transport error** — retryable; the row stays `pending` and is
+//!   re-tried with exponential backoff (capped at 1h) until it delivers or is
+//!   age-pruned. It is NOT given up after a fixed attempt count — a refused or
+//!   unreachable send must survive a long provider outage (a dead endpoint, a
+//!   rebooting host) and resume on its own when the provider comes back. Any row
+//!   an older, stricter build left `exhausted` is requeued to `pending` at
+//!   worker start, so upgrading also resumes a stuck backlog.
 //! * **4xx** — a client/config error (e.g. an identity the store doesn't map).
 //!   Retrying the identical body won't help until the config is fixed, so the
 //!   row is `held` (kept, warned) rather than retried or dropped — a later fix
 //!   makes it sendable.
 //!
-//! Holds are bounded: any row older than `max_age_days` is pruned regardless of
-//! state, so a genuinely-foreign identity (e.g. a test account a single-tenant
-//! store will never map) can't accumulate held rows forever.
+//! Everything is bounded by `max_age_days`: any row older than that is pruned
+//! regardless of state — the only thing that ever drops a row. It stops both a
+//! foreign-identity `held` row and a never-recovering retryable row from
+//! accumulating forever, while giving a real outage the full window to recover.
 //!
 //! Enqueue is a single local SQLite insert off the turn's critical path (the
 //! reply never waits on delivery), and it degrades gracefully: if the outbox
@@ -37,7 +42,9 @@ use crate::memory::provider::{MemoryError, MemoryProvider, TurnRecord};
 /// Tunables for the outbox worker.
 #[derive(Debug, Clone, Copy)]
 pub struct OutboxConfig {
-    /// Give up retrying a transient failure after this many attempts.
+    /// Historical hard retry cap. No longer a give-up point — transient failures
+    /// now retry until delivered or age-pruned (see module docs). Retained for
+    /// config/back-compat; currently informational.
     pub max_attempts: u32,
     /// Prune ANY row older than this (bounds held/exhausted growth).
     pub max_age_days: i64,
@@ -128,7 +135,10 @@ impl MemoryOutbox {
             match rows { Ok(it) => it.filter_map(Result::ok).collect(), Err(_) => return (0, 0, 0, 0) }
         };
 
-        let (mut delivered, mut held, mut retrying, mut exhausted) = (0, 0, 0, 0);
+        let (mut delivered, mut held, mut retrying) = (0, 0, 0);
+        // Retryable failures never give up now, so this stays 0 — kept in the
+        // return/log shape for callers + the drain summary.
+        let exhausted = 0;
         for (id, provider_id, payload, attempts) in due {
             let Some(writer) = self.writers.get(&provider_id) else {
                 // The provider went away (config change) — nothing can deliver
@@ -148,24 +158,23 @@ impl MemoryOutbox {
                     warn!("outbox: HELD row {id} for '{provider_id}' — 4xx, needs a config fix, not retried: {e}");
                     held += 1;
                 }
-                // 5xx / transport → retry with backoff, or exhaust.
+                // 5xx / transport → keep retrying with exponential backoff
+                // (capped at 1h). We deliberately do NOT give up after a fixed
+                // attempt count: a refused/unreachable send must survive a long
+                // provider outage and resume when it recovers. The sole bound is
+                // the age-prune, so the row retries ~hourly until delivered or
+                // aged out — never silently dropped mid-outage.
                 Err(e) => {
                     let reason = match &e {
                         MemoryError::Unavailable(s) | MemoryError::Backend(s) => s.clone(),
                         other => format!("{other:?}"),
                     };
                     let n = attempts + 1;
-                    if n >= self.cfg.max_attempts {
-                        self.mark(id, "exhausted", n, None, &reason);
-                        warn!("outbox: EXHAUSTED row {id} for '{provider_id}' after {n} attempts: {reason}");
-                        exhausted += 1;
-                    } else {
-                        let next = now + backoff(n);
-                        self.mark(id, "pending", n, Some(next), &reason);
-                        debug!("outbox: retry row {id} for '{provider_id}' (attempt {n}) in {}s: {reason}",
-                               backoff(n).num_seconds());
-                        retrying += 1;
-                    }
+                    let next = now + backoff(n);
+                    self.mark(id, "pending", n, Some(next), &reason);
+                    debug!("outbox: retry row {id} for '{provider_id}' (attempt {n}) in {}s: {reason}",
+                           backoff(n).num_seconds());
+                    retrying += 1;
                 }
             }
         }
@@ -207,12 +216,31 @@ impl MemoryOutbox {
         }
     }
 
+    /// Resume rows an older, stricter build left `exhausted`: reset them to
+    /// `pending`, due now, so a provider that has since recovered gets them
+    /// delivered. New rows never reach `exhausted` (retryable failures retry
+    /// until delivered or age-pruned); this only recovers a legacy backlog.
+    /// Returns how many rows were requeued.
+    fn requeue_exhausted(&self) -> usize {
+        match self.conn.lock() {
+            Ok(conn) => conn.execute(
+                "UPDATE ingest_outbox SET state='pending', next_attempt_at=?1 WHERE state='exhausted'",
+                params![Utc::now().to_rfc3339()],
+            ).unwrap_or(0),
+            Err(_) => 0,
+        }
+    }
+
     /// Spawn the background delivery loop. Runs until the process exits.
     pub fn spawn_worker(self: Arc<Self>) {
         let interval = std::time::Duration::from_secs(self.cfg.poll_interval_secs.max(1));
         tokio::spawn(async move {
-            info!("ingest outbox worker started (poll={}s, max_attempts={}, max_age={}d)",
-                  self.cfg.poll_interval_secs, self.cfg.max_attempts, self.cfg.max_age_days);
+            info!("ingest outbox worker started (poll={}s, retry horizon={}d, retry-until-delivered)",
+                  self.cfg.poll_interval_secs, self.cfg.max_age_days);
+            let resumed = self.requeue_exhausted();
+            if resumed > 0 {
+                info!("ingest outbox: requeued {resumed} previously-exhausted row(s) to retry");
+            }
             loop {
                 self.drain_due().await;
                 tokio::time::sleep(interval).await;
@@ -314,22 +342,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retryable_exhausts_after_max_attempts() {
+    async fn retryable_keeps_retrying_never_exhausts() {
+        // Many consecutive transient failures: the row must stay pending (queued
+        // for re-delivery when the provider recovers) — never given up, never
+        // dropped, even well past the old fixed attempt cap.
         let w = Arc::new(ScriptedWriter { id: "ext".into(), calls: AtomicUsize::new(0),
-            script: vec![Err(MemoryError::Unavailable("down".into())); 5] });
+            script: vec![Err(MemoryError::Unavailable("down".into())); 20] });
         let (_d, ob) = outbox(w, OutboxConfig { max_attempts: 3, ..OutboxConfig::default() });
         ob.enqueue("ext", &turn()).unwrap();
-        for _ in 0..3 {
+        for _ in 0..12 {
             { let c = ob.conn.lock().unwrap();
               c.execute("UPDATE ingest_outbox SET next_attempt_at = ?1 WHERE state='pending'",
                         params![Utc::now().to_rfc3339()]).unwrap(); }
             ob.drain_due().await;
         }
-        // No longer pending (exhausted); not held.
-        assert_eq!(ob.counts(), (0, 0));
+        assert_eq!(ob.counts(), (1, 0), "retryable row stays pending for later delivery");
         let c = ob.conn.lock().unwrap();
         let ex: i64 = c.query_row("SELECT COUNT(*) FROM ingest_outbox WHERE state='exhausted'", [], |r| r.get(0)).unwrap();
-        assert_eq!(ex, 1);
+        assert_eq!(ex, 0, "no row is ever marked exhausted");
+    }
+
+    #[tokio::test]
+    async fn requeue_exhausted_resumes_a_legacy_backlog() {
+        // A row a stricter old build left 'exhausted' must resume on worker start.
+        let w = Arc::new(ScriptedWriter { id: "ext".into(), calls: AtomicUsize::new(0), script: vec![Ok(1)] });
+        let (_d, ob) = outbox(w, OutboxConfig::default());
+        ob.enqueue("ext", &turn()).unwrap();
+        { let c = ob.conn.lock().unwrap();
+          c.execute("UPDATE ingest_outbox SET state='exhausted'", []).unwrap(); }
+        assert_eq!(ob.counts(), (0, 0), "exhausted row isn't pending");
+        assert_eq!(ob.requeue_exhausted(), 1);
+        assert_eq!(ob.counts(), (1, 0), "requeued back to pending");
+        let (delivered, ..) = ob.drain_due().await;
+        assert_eq!(delivered, 1, "and now it delivers");
     }
 
     #[tokio::test]

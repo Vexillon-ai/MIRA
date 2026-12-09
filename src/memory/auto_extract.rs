@@ -520,13 +520,32 @@ impl LlmMemoryExtractor {
         // fine (a fresh user, or the heuristic/test paths).
         existing_keys:       &[String],
     ) -> Vec<LlmCandidate> {
+        self.extract_combined(
+            provider, user_msg, assistant_msg, allowed_categories, min_confidence, existing_keys, false,
+        ).await.0
+    }
+
+    /// Like [`extract`], but with `graph_enabled`: a SINGLE LLM call that also
+    /// returns knowledge-graph triples (empty when the graph is off), so flat
+    /// facts and typed triples come from one extraction pass instead of two.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn extract_combined(
+        &self,
+        provider:            &Arc<dyn ModelProvider>,
+        user_msg:            &str,
+        assistant_msg:       &str,
+        allowed_categories:  &[String],
+        min_confidence:      ConfidenceTier,
+        existing_keys:       &[String],
+        graph_enabled:       bool,
+    ) -> (Vec<LlmCandidate>, Vec<crate::memory::graph::RawTriple>) {
         // Sanitise extractor INPUTS: strip reasoning blocks from both turns
         // before the prompt is built, so a `<thinking>` block (including an
         // unclosed one from a truncated response) never reaches the extractor.
         let user_clean = crate::memory::authorship::strip_reasoning_blocks(user_msg);
         let assistant_clean = crate::memory::authorship::strip_reasoning_blocks(assistant_msg);
         let messages = vec![
-            ChatMessage::system(build_extractor_system_prompt(existing_keys)),
+            ChatMessage::system(build_extractor_system_prompt(existing_keys, graph_enabled)),
             ChatMessage::user(build_extractor_user_prompt(&user_clean, &assistant_clean)),
         ];
 
@@ -535,8 +554,9 @@ impl LlmMemoryExtractor {
             // Right-sized to the actual payload (the capped 5 memories emit a small
             // JSON object). 4096 was far too generous — only a runaway/degenerate
             // model ever reached it, burning the budget; `parse_raw_extraction`
-            // salvages a response truncated mid-array as a backstop.
-            max_tokens:  Some(768),
+            // salvages a response truncated mid-array as a backstop. With the
+            // graph on, the same response also carries `triples`, so give it room.
+            max_tokens:  Some(if graph_enabled { 1536 } else { 768 }),
             ..Default::default()
         };
 
@@ -547,16 +567,16 @@ impl LlmMemoryExtractor {
             Ok(Ok(r))  => r.content,
             Ok(Err(e)) => {
                 warn!("memory extractor: provider call failed, skipping: {}", e);
-                return vec![];
+                return (vec![], vec![]);
             }
             Err(_) => {
                 warn!("memory extractor: timed out after {:?}, skipping",
                     STRUCTURED_EXTRACTOR_TIMEOUT);
-                return vec![];
+                return (vec![], vec![]);
             }
         };
 
-        let raw = match parse_raw_extraction(&response) {
+        let mut raw = match parse_raw_extraction(&response) {
             Some(r) => r,
             None    => {
                 let looks_json = response.trim_start().starts_with('{') || response.contains("memories");
@@ -567,17 +587,21 @@ impl LlmMemoryExtractor {
                     warn!("memory extractor: no JSON in response. Raw: {:?}",
                         truncate_for_log(&response, 200));
                 }
-                return vec![];
+                return (vec![], vec![]);
             }
         };
 
         // Gate on allowed_categories and min_confidence. Also drop empty
         // content / empty entity — an unnamed candidate can't be
         // conflict-detected so storage would just duplicate-insert.
+        // Take the graph triples from the SAME response before `memories` is
+        // moved out below (empty unless the graph is on).
+        let raw_triples = if graph_enabled { std::mem::take(&mut raw.triples) } else { Vec::new() };
+
         let allowed: std::collections::HashSet<&str> =
             allowed_categories.iter().map(String::as_str).collect();
 
-        raw.memories.into_iter().filter_map(|m| {
+        let candidates: Vec<LlmCandidate> = raw.memories.into_iter().filter_map(|m| {
             let content = m.content.trim().to_owned();
             let entity  = m.entity.trim().to_ascii_lowercase();
             let subject = { let s = m.subject.trim().to_ascii_lowercase(); if s.is_empty() { "user".to_owned() } else { s } };
@@ -615,7 +639,8 @@ impl LlmMemoryExtractor {
             }
 
             Some(LlmCandidate { content, category: cat, confidence: m.confidence, entity, subject, cardinality, topic })
-        }).collect()
+        }).collect();
+        (candidates, raw_triples)
     }
 }
 
@@ -1057,7 +1082,7 @@ pub fn is_backward_looking(content: &str) -> bool {
     MARKERS.iter().any(|m| l.contains(m))
 }
 
-fn build_extractor_system_prompt(existing_keys: &[String]) -> String {
+fn build_extractor_system_prompt(existing_keys: &[String], graph_enabled: bool) -> String {
     // Show the model the keys it has already used for this user, so a correction
     // reuses the SAME subject.attribute instead of inventing a drifting one (R4).
     let existing = if existing_keys.is_empty() {
@@ -1116,12 +1141,32 @@ Rules:
   across turns for the same kind of thing. snake_case; "" if none applies.
   Contrast with entity: entity is unique per fact, topic is shared.
 - Return `{"memories":[]}` if nothing new was stated."#;
-    format!("{body}{existing}")
+    // With the knowledge graph on, the SAME call emits typed triples too. Inject
+    // the `triples` array INTO the declared output-schema line (not just appended
+    // as rules below), so a model that keys on the top shape returns BOTH arrays
+    // instead of silently dropping the triples.
+    let (body, graph) = if graph_enabled {
+        (
+            body.replace(
+                r#"{"memories":[{"content":"<short factual sentence>","category":"<fact|preference|skill|relationship|project>","confidence":"<low|medium|high>","subject":"<who>","attribute":"<what>","cardinality":"<single|multi>","topic":"<coarse_group>"}]}"#,
+                r#"{"memories":[{"content":"<short factual sentence>","category":"<fact|preference|skill|relationship|project>","confidence":"<low|medium|high>","subject":"<who>","attribute":"<what>","cardinality":"<single|multi>","topic":"<coarse_group>"}],"triples":[{"subject":"<thing the fact is about>","subject_type":"<grouping category>","predicate":"<relation>","object":"<named thing or empty>","value":"<number or empty>","unit":"<usd|hours|days|count or empty>","fact":"<one-sentence restatement>"}]}"#,
+            ),
+            crate::memory::graph::triple_rules(),
+        )
+    } else {
+        (body.to_string(), "")
+    };
+    format!("{body}{graph}{existing}")
 }
 
 fn build_extractor_user_prompt(user_msg: &str, assistant_msg: &str) -> String {
+    // `/no_think`: extraction is a structured-JSON task, not a reasoning one.
+    // Without this, a reasoning model (e.g. Qwen3 on LM Studio) spends the whole
+    // token budget on hidden chain-of-thought and is truncated BEFORE emitting any
+    // JSON — the response comes back empty and nothing is extracted (flat OR graph).
+    // Mirrors the auto-title path; a no-op token on non-reasoning models.
     format!(
-        "USER TURN:\n{}\n\nASSISTANT TURN:\n{}\n\nEmit the JSON object now.",
+        "/no_think\nUSER TURN:\n{}\n\nASSISTANT TURN:\n{}\n\nEmit the JSON object now.",
         user_msg.trim(),
         assistant_msg.trim(),
     )
@@ -1131,6 +1176,10 @@ fn build_extractor_user_prompt(user_msg: &str, assistant_msg: &str) -> String {
 struct RawExtraction {
     #[serde(default)]
     memories: Vec<RawMemory>,
+    // Knowledge-graph triples from the same combined extraction pass. Empty when
+    // the graph is off or nothing countable was stated.
+    #[serde(default)]
+    triples: Vec<crate::memory::graph::RawTriple>,
 }
 
 #[derive(Debug, Deserialize)]

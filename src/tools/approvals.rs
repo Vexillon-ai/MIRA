@@ -77,13 +77,24 @@ fn pending_wiki(reg: &WikiRegistry, user_id: &str) -> Vec<Value> {
     let Ok(wiki) = reg.for_user(user_id) else { return Vec::new() };
     wiki.list_pending_ops().unwrap_or_default()
         .into_iter()
-        .map(|e| json!({
-            "id":         e.op_id,
-            "kind":       e.op.kind(),
-            "path":       e.op.target_path().to_string(),
-            "confidence": e.confidence,
-            "created_at": e.created_at.to_rfc3339(),
-        }))
+        .map(|e| {
+            // Surface the ACTUAL proposed text so the user can see what a pending
+            // edit contains — not just its kind/page. Clamp very large bodies so a
+            // long listing can't blow the context; `content_truncated` flags it.
+            let full = e.op.content_preview().unwrap_or_default();
+            let truncated = full.chars().count() > 4000;
+            let content: String = if truncated { full.chars().take(4000).collect() } else { full };
+            json!({
+                "id":                e.op_id,
+                "kind":              e.op.kind(),
+                "path":              e.op.target_path().to_string(),
+                "section":           e.op.section(),
+                "content":           content,
+                "content_truncated": truncated,
+                "confidence":        e.confidence,
+                "created_at":        e.created_at.to_rfc3339(),
+            })
+        })
         .collect()
 }
 
@@ -109,8 +120,12 @@ impl Tool for PendingApprovalsTool {
          schedules that haven't been approved yet, and wiki edits in the review \
          queue. Use this to summarise what's pending when the user asks (or when \
          a check-in/briefing mentioned pending approvals and they want details). \
-         Returns each item's id, a short summary, and counts. Read-only — to \
-         actually approve, use `approve_pending` after the user says so."
+         Each wiki edit includes its id, page `path`, `kind`, the targeted \
+         `section`, and the ACTUAL proposed `content` (the text the edit would \
+         write) — so when the user asks what a pending edit contains, read it \
+         straight from `content` here; do NOT claim the text is unavailable. \
+         (`content_truncated` is true only when a very large body was clipped.) \
+         Read-only — to actually approve, use `approve_pending` after the user says so."
     }
 
     fn visibility(&self) -> ToolVisibility { ToolVisibility::User }

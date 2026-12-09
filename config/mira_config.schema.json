@@ -1066,7 +1066,7 @@
           }
         },
         "graph": {
-          "description": "Temporal knowledge-graph memory. Additive and off by default. Designed so the post-turn extractor also writes typed, timestamped triples to kg_entities/kg_edges for exact set-membership on aggregation/counting questions — but there is not yet a live per-turn writer, so enabling this currently has no effect outside the benchmark (the writer is pending; the graph read and its completeness claim are disabled until it exists).",
+          "description": "Temporal knowledge-graph memory. Additive and off by default. When on, the post-turn memory extractor also writes typed, timestamped triples to kg_entities/kg_edges — in the same extraction call as flat facts, so no extra model call — and recall injects the COMPLETE edge set for the entities a question matches, giving exact set-membership for aggregation/counting questions. Written by the extractor, so it needs memory capture on.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1095,7 +1095,7 @@
           }
         },
         "consolidation": {
-          "description": "Sleep-like consolidation passes over the knowledge graph. Phased nightly clean-up that resolves contradictions, dedups entities, and scores importance \u2014 all deterministic and MIRA-side. Each phase independently togglable. All off by default. Note: these passes operate on kg_edges, which have no live per-turn writer yet, so they are currently no-ops outside the benchmark until the graph writer lands.",
+          "description": "Sleep-like consolidation passes over the knowledge graph. Phased nightly clean-up that resolves contradictions, dedups entities, and scores importance — all deterministic and MIRA-side, no LLM. Each phase independently togglable, running in the nightly rollup tick. All off by default. These operate on the knowledge graph edges, so turn on memory.graph.enabled for them to have anything to consolidate.",
           "type": "object",
           "additionalProperties": false,
           "properties": {

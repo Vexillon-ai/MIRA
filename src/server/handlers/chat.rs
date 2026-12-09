@@ -816,6 +816,7 @@ pub async fn chat_handler(
                                         &cats,
                                         min_conf,
                                         false, // explicit "remember" handled by the core post-hook
+                                        None,  // event_at — live turn, now
                                     ).await;
                                 });
                             }

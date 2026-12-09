@@ -1986,14 +1986,14 @@ pub(crate) fn build_provider_chain(
     // (slug, boxed provider) — `config.primary_provider` is matched
     // against the slug to decide which one heads the chain; everything
     // else falls in after as failover in registration order.
-    let mut providers: Vec<(&'static str, Box<dyn crate::providers::ModelProvider>)> = Vec::new();
+    let mut providers: Vec<(String, Box<dyn crate::providers::ModelProvider>)> = Vec::new();
 
     // LM Studio is registered when `enabled` (default true). Has no
     // api_key gate — the URL is the connection contract.
     if config.providers.lmstudio.enabled {
         let url   = config.providers.lmstudio.url.clone();
         let model = config.providers.lmstudio.default_model.clone();
-        providers.push(("lmstudio", Box::new(
+        providers.push(("lmstudio".to_string(), Box::new(
             LmStudioProvider::new(url, model)
                 .with_timeout(config.providers.lmstudio.timeout_secs)
                 .with_token_caps(
@@ -2012,7 +2012,7 @@ pub(crate) fn build_provider_chain(
     if config.providers.ollama.enabled {
         let url   = config.providers.ollama.url.clone();
         let model = config.providers.ollama.default_model.clone();
-        providers.push(("ollama", Box::new(
+        providers.push(("ollama".to_string(), Box::new(
             OllamaProvider::new(url, model)
                 .with_timeout(config.providers.ollama.timeout_secs)
         )));
@@ -2026,7 +2026,7 @@ pub(crate) fn build_provider_chain(
             if !key.is_empty() {
                 let model = config.providers.openrouter.default_model.clone();
                 info!("Provider: OpenRouter registered (model={model})");
-                providers.push(("openrouter", Box::new(OpenRouterProvider::new(key.clone(), model))));
+                providers.push(("openrouter".to_string(), Box::new(OpenRouterProvider::new(key.clone(), model))));
             }
         }
     }
@@ -2059,7 +2059,7 @@ pub(crate) fn build_provider_chain(
                             Some("x-opencode-session")
                         } else { None },
                     }).with_degeneracy(config.agent.degeneracy_guard.clone());
-                    providers.push(($slug, Box::new(client)));
+                    providers.push(($slug.to_string(), Box::new(client)));
                     info!("Provider: {} registered (model={})", $slug, $cfg.default_model);
                 }
             }
@@ -2086,7 +2086,7 @@ pub(crate) fn build_provider_chain(
                     ac.base_url.clone(),
                     ac.timeout_secs,
                 );
-                providers.push(("anthropic", Box::new(client)));
+                providers.push(("anthropic".to_string(), Box::new(client)));
                 info!("Provider: anthropic registered (model={})", ac.default_model);
             }
         }
@@ -2105,7 +2105,7 @@ pub(crate) fn build_provider_chain(
                     gc.base_url.clone(),
                     gc.timeout_secs,
                 );
-                providers.push(("gemini", Box::new(client)));
+                providers.push(("gemini".to_string(), Box::new(client)));
                 info!("Provider: gemini registered (model={})", gc.default_model);
             }
         }
@@ -2115,6 +2115,38 @@ pub(crate) fn build_provider_chain(
     // the user picks a non-empty `name`. `auth_style = "none"` lets
     // unsecured local gateways (vLLM open install) register without
     // an api_key.
+    // Build one OpenAI-compatible provider from a config entry, or None when the
+    // entry is incomplete (same gate as `build_compat_client`). `auth_style =
+    // "none"` lets unsecured local gateways (vLLM open install) register without
+    // an api_key. Shared by the single catch-all entry and each extra below.
+    let build_compat_box = |cc: &crate::config::OpenAiCompatProviderConfig|
+        -> Option<Box<dyn crate::providers::ModelProvider>> {
+        if cc.name.is_empty() { return None; }
+        let auth = match cc.auth_style.to_ascii_lowercase().as_str() {
+            "azure" | "azure_openai" | "api-key" | "api_key" => AuthHeader::AzureApiKey,
+            "none" | "anonymous"                              => AuthHeader::None,
+            _                                                 => AuthHeader::Bearer,
+        };
+        let key = cc.api_key.clone().unwrap_or_default();
+        let keyed_ok = matches!(auth, AuthHeader::None) || !key.is_empty();
+        if !keyed_ok || cc.base_url.is_empty() || cc.default_model.is_empty() {
+            return None;
+        }
+        Some(Box::new(OpenAiCompatClient::new(OpenAiCompatConfig {
+            provider_name: cc.name.clone(),
+            base_url:      cc.base_url.clone(),
+            api_key:       key,
+            model:         cc.default_model.clone(),
+            timeout_secs:  cc.timeout_secs,
+            auth_header:   auth,
+            extra_headers: vec![],
+            session_header: None,
+        }).with_degeneracy(config.agent.degeneracy_guard.clone())))
+    };
+
+    // The single catch-all `openai_compat` entry, registered under the slug
+    // "openai_compat" (unchanged for back-compat with existing primary_provider
+    // configs) when enabled + a non-empty name.
     {
         let cc = &config.providers.openai_compat;
         if !cc.enabled {
@@ -2122,41 +2154,49 @@ pub(crate) fn build_provider_chain(
                 info!("Provider: openai_compat '{}' skipped (enabled=false)", cc.name);
             }
         } else if !cc.name.is_empty() {
-            let auth = match cc.auth_style.to_ascii_lowercase().as_str() {
-                "azure" | "azure_openai" | "api-key" | "api_key" => AuthHeader::AzureApiKey,
-                "none" | "anonymous"                              => AuthHeader::None,
-                _                                                 => AuthHeader::Bearer,
-            };
-            let key  = cc.api_key.clone().unwrap_or_default();
-            let ok   = match auth {
-                AuthHeader::None => true,
-                _ => !key.is_empty(),
-            };
-            if ok && !cc.base_url.is_empty() && !cc.default_model.is_empty() {
-                // SAFETY: ProviderConfig.name lives as long as the gateway
-                // (until restart), but provider_name in OpenAiCompatConfig
-                // is owned, so we clone it in. The macro path used a
-                // &'static str slug; here we accept a runtime string.
-                let client = OpenAiCompatClient::new(OpenAiCompatConfig {
-                    provider_name: cc.name.clone(),
-                    base_url:      cc.base_url.clone(),
-                    api_key:       key,
-                    model:         cc.default_model.clone(),
-                    timeout_secs:  cc.timeout_secs,
-                    auth_header:   auth,
-                    extra_headers: vec![],
-                    session_header: None,
-                }).with_degeneracy(config.agent.degeneracy_guard.clone());
-                providers.push(("openai_compat", Box::new(client)));
-                info!("Provider: openai_compat '{}' registered (url={}, model={})",
-                      cc.name, cc.base_url, cc.default_model);
-            } else {
-                warn!(
+            match build_compat_box(cc) {
+                Some(client) => {
+                    providers.push(("openai_compat".to_string(), client));
+                    info!("Provider: openai_compat '{}' registered (url={}, model={})",
+                          cc.name, cc.base_url, cc.default_model);
+                }
+                None => warn!(
                     "Provider openai_compat '{}' skipped — incomplete config \
-                     (base_url={:?}, model={:?}, key_set={}, auth_style={:?})",
-                    cc.name, cc.base_url, cc.default_model, !key.is_empty(), cc.auth_style,
-                );
+                     (base_url={:?}, model={:?}, auth_style={:?})",
+                    cc.name, cc.base_url, cc.default_model, cc.auth_style,
+                ),
             }
+        }
+    }
+
+    // Additional named OpenAI-compatible providers (`openai_compat_extra`) — each
+    // registered as a FIRST-CLASS chain provider under its own `name`, so it is
+    // selectable as the primary, offered in the model picker, and usable for
+    // failover, exactly like the catch-all above. A name that collides with an
+    // already-registered slug is skipped (the first registration wins).
+    for cc in &config.providers.openai_compat_extra {
+        if !cc.enabled {
+            if !cc.name.is_empty() {
+                info!("Provider: openai_compat '{}' skipped (extra; enabled=false)", cc.name);
+            }
+            continue;
+        }
+        if cc.name.is_empty() { continue; }
+        if providers.iter().any(|(s, _)| s.as_str() == cc.name) {
+            warn!("Provider: openai_compat '{}' skipped (extra; name collides with an already-registered provider)", cc.name);
+            continue;
+        }
+        match build_compat_box(cc) {
+            Some(client) => {
+                providers.push((cc.name.clone(), client));
+                info!("Provider: openai_compat '{}' registered (extra; url={}, model={})",
+                      cc.name, cc.base_url, cc.default_model);
+            }
+            None => warn!(
+                "Provider openai_compat '{}' skipped (extra) — incomplete config \
+                 (base_url={:?}, model={:?}, auth_style={:?})",
+                cc.name, cc.base_url, cc.default_model, cc.auth_style,
+            ),
         }
     }
 
@@ -2171,7 +2211,7 @@ pub(crate) fn build_provider_chain(
     // (the historical behaviour). The primary is always honoured as-is,
     // even when it's a cloud provider (a deliberate choice).
     let primary_slug = config.primary_provider.as_str();
-    if let Some(idx) = providers.iter().position(|(slug, _)| *slug == primary_slug) {
+    if let Some(idx) = providers.iter().position(|(slug, _)| slug.as_str() == primary_slug) {
         let entry = providers.remove(idx);
         providers.insert(0, entry);
     }
@@ -2179,17 +2219,17 @@ pub(crate) fn build_provider_chain(
     // Split off the primary; everything else is a candidate fallback.
     let mut it = providers.into_iter();
     let (primary_reg, primary) = it.next().expect("providers non-empty (checked above)");
-    let candidates: Vec<(&'static str, Box<dyn crate::providers::ModelProvider>)> = it.collect();
+    let candidates: Vec<(String, Box<dyn crate::providers::ModelProvider>)> = it.collect();
 
     // Select + order the automatic-failover tail per policy (pure logic in
     // `select_failover_slugs`), then pull the matching providers out of the
     // candidate set in that order. The primary is never a fallback of itself,
     // and cloud providers stay usable for EXPLICIT selection
     // (build_provider_for_alias, a separate path).
-    let candidate_slugs: Vec<&str> = candidates.iter().map(|(s, _)| *s).collect();
-    let order = select_failover_slugs(primary_reg, &candidate_slugs, config);
+    let candidate_slugs: Vec<&str> = candidates.iter().map(|(s, _)| s.as_str()).collect();
+    let order = select_failover_slugs(&primary_reg, &candidate_slugs, config);
     let mut cands = candidates;
-    let mut fallbacks: Vec<(&'static str, Box<dyn crate::providers::ModelProvider>)> = Vec::new();
+    let mut fallbacks: Vec<(String, Box<dyn crate::providers::ModelProvider>)> = Vec::new();
     for slug in &order {
         if let Some(pos) = cands.iter().position(|(s, _)| s == slug) {
             fallbacks.push(cands.remove(pos));
@@ -2198,9 +2238,9 @@ pub(crate) fn build_provider_chain(
 
     // Log the REAL assembled chain (the old `FailoverProvider::new` line always
     // printed `-> []` because fallbacks are appended afterwards).
-    let fb_slugs: Vec<&str> = fallbacks.iter().map(|(s, _)| *s).collect();
+    let fb_slugs: Vec<&str> = fallbacks.iter().map(|(s, _)| s.as_str()).collect();
     info!("Provider failover chain: {primary_reg} -> {fb_slugs:?}");
-    if !provider_is_local(primary_reg, config) && config.failover_providers.is_none() {
+    if !provider_is_local(&primary_reg, config) && config.failover_providers.is_none() {
         warn!("primary_provider '{primary_reg}' is a CLOUD provider while automatic \
                failover is local-only (default) — conversations reach the cloud via the \
                primary itself. Set a local primary (or an explicit failover_providers) to \
@@ -2391,7 +2431,32 @@ pub(crate) fn build_single_provider(
             compat("groq", keyed(&c.api_key)?, c.base_url.clone(), model_of(&c.default_model), c.timeout_secs) }
         "xai" => { let c = &config.providers.xai;
             compat("xai", keyed(&c.api_key)?, c.base_url.clone(), model_of(&c.default_model), c.timeout_secs) }
-        _ => return None,
+        // The generic OpenAI-compatible provider (the catch-all `openai_compat`
+        // entry) and any named `openai_compat_extra` routers are matched by their
+        // configured `name` — the literal `"openai_compat"` also resolves the
+        // catch-all — not by a fixed slug. Resolve them here so the Settings
+        // "Test" button and the per-turn model override (chat.rs) work for them
+        // too, not just the main chain. `build_named_provider` falls back to THIS
+        // function, so resolve the config entry directly — never call it back.
+        other => {
+            let oc = &config.providers.openai_compat;
+            let base = if oc.name == other || other == "openai_compat" {
+                oc
+            } else {
+                config.providers.openai_compat_extra.iter().find(|c| c.name == other)?
+            };
+            let overridden;
+            let cc = match model_override.map(str::trim).filter(|m| !m.is_empty()) {
+                Some(m) => {
+                    overridden = crate::config::OpenAiCompatProviderConfig {
+                        default_model: m.to_string(), ..base.clone()
+                    };
+                    &overridden
+                }
+                None => base,
+            };
+            build_compat_client(cc, config)?
+        }
     };
     // Wrap the single provider in the degenerate-output guard, exactly as
     // `build_provider_chain` does for the main chain. Without this, a per-turn
@@ -3605,6 +3670,55 @@ mod failover_policy_tests {
         assert_eq!(budget, Some(11264));
         // An unknown name resolves to nothing.
         assert!(build_named_provider(&c, "nope").is_none());
+    }
+
+    #[test]
+    fn build_single_provider_resolves_generic_and_extra_openai_compat() {
+        // Regression: the Settings "Test" button + per-turn model override both go
+        // through build_single_provider, which used to lack an arm for the generic
+        // `openai_compat` provider → every test/override of a LAN LM-Studio-style
+        // endpoint failed with "not configured".
+        let mut c = cfg();
+        c.providers.openai_compat = crate::config::OpenAiCompatProviderConfig {
+            enabled: true, name: "soprano-llm".into(), api_key: Some("k".into()),
+            base_url: "http://192.0.2.50:1234/v1".into(), default_model: "qwen".into(),
+            available_models: vec![], timeout_secs: 300, auth_style: "bearer".into(),
+            context_length_tokens: None, ..Default::default()
+        };
+        // Resolves by its configured name, by the literal "openai_compat" slug,
+        // and with a model override.
+        assert!(build_single_provider(&c, "soprano-llm", None).is_some());
+        assert!(build_single_provider(&c, "openai_compat", None).is_some());
+        assert!(build_single_provider(&c, "soprano-llm", Some("other-model")).is_some());
+        // A named extra resolves too.
+        c.providers.openai_compat_extra.push(crate::config::OpenAiCompatProviderConfig {
+            enabled: true, name: "router2".into(), api_key: None,
+            base_url: "http://192.0.2.60:8088/v1".into(), default_model: "m".into(),
+            available_models: vec![], timeout_secs: 120, auth_style: "none".into(),
+            context_length_tokens: None, ..Default::default()
+        });
+        assert!(build_single_provider(&c, "router2", None).is_some());
+        // An unrelated unknown slug is still None.
+        assert!(build_single_provider(&c, "totally-unknown-xyz", None).is_none());
+    }
+
+    #[test]
+    fn build_provider_chain_registers_openai_compat_extra_as_first_class() {
+        // With every built-in provider off and no API keys, the chain is non-empty
+        // ONLY if the openai_compat_extra entry registered as a first-class provider
+        // (and can be the primary by its own name).
+        let mut c = cfg();
+        c.providers.lmstudio.enabled = false;
+        c.providers.ollama.enabled   = false;
+        c.providers.openai_compat_extra.push(crate::config::OpenAiCompatProviderConfig {
+            enabled: true, name: "lan-llm".into(), api_key: Some("k".into()),
+            base_url: "http://192.0.2.50:1234/v1".into(), default_model: "qwen".into(),
+            available_models: vec![], timeout_secs: 120, auth_style: "bearer".into(),
+            context_length_tokens: None, ..Default::default()
+        });
+        c.primary_provider = "lan-llm".into();
+        assert!(build_provider_chain(&c, None).is_ok(),
+            "an openai_compat_extra entry must register in the chain (selectable as primary)");
     }
 
     // The voice provider wraps in failover when enabled (so a runtime failure

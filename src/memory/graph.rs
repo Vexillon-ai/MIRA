@@ -15,15 +15,6 @@
 //! semantic top-k, which is the LongMemEval multi-session ceiling flat memory
 //! could not pass.
 
-use std::sync::Arc;
-use std::time::Duration;
-use tracing::{debug, warn};
-
-use crate::providers::ModelProvider;
-use crate::types::{ChatMessage, GenerationOptions};
-
-const TRIPLE_EXTRACTOR_TIMEOUT: Duration = Duration::from_secs(180);
-
 // A resolved graph entity row.
 #[derive(Debug, Clone)]
 pub struct GraphEntity {
@@ -120,14 +111,8 @@ pub(crate) fn text_matches_query(text: &str, qstems: &[String]) -> bool {
 
 // ── Triple extraction ──────────────────────────────────────────────────────
 
-#[derive(Debug, Default, serde::Deserialize)]
-struct RawTriples {
-    #[serde(default)]
-    triples: Vec<RawTriple>,
-}
-
 #[derive(Debug, serde::Deserialize)]
-struct RawTriple {
+pub(crate) struct RawTriple {
     #[serde(default)]
     subject:      String,
     #[serde(default)]
@@ -157,39 +142,11 @@ fn coerce_num(v: &serde_json::Value) -> Option<f64> {
     }
 }
 
-// Extract typed triples from one conversation turn. Failure-tolerant: any
-// parse/IO error yields an empty vec so a bad call never blocks a response.
-pub async fn extract_triples(
-    provider:      &Arc<dyn ModelProvider>,
-    user_msg:      &str,
-    assistant_msg: &str,
-    turn_event_at: Option<i64>,
-) -> Vec<Triple> {
-    let messages = vec![
-        ChatMessage::system(triple_extractor_system_prompt()),
-        ChatMessage::user(format!(
-            "USER TURN:\n{}\n\nASSISTANT TURN:\n{}\n\nEmit the JSON object now.",
-            user_msg.trim(), assistant_msg.trim(),
-        )),
-    ];
-    let opts = GenerationOptions { temperature: 0.0, max_tokens: Some(4096), ..Default::default() };
-
-    let response = match tokio::time::timeout(TRIPLE_EXTRACTOR_TIMEOUT, provider.generate(&messages, &opts)).await {
-        Ok(Ok(r))  => r.content,
-        Ok(Err(e)) => { warn!("triple extractor: provider call failed: {}", e); return vec![]; }
-        Err(_)     => { warn!("triple extractor: timed out"); return vec![]; }
-    };
-
-    let Some(payload) = crate::memory::auto_extract::extract_json_object(&response) else {
-        debug!("triple extractor: no JSON object in response");
-        return vec![];
-    };
-    let raw: RawTriples = match serde_json::from_str(&payload) {
-        Ok(r)  => r,
-        Err(e) => { debug!("triple extractor: parse failed: {}", e); return vec![]; }
-    };
-
-    raw.triples.into_iter().filter_map(|t| {
+// Map raw triples from the combined extraction pass into resolved `Triple`s,
+// dropping any missing a subject/predicate/fact. `turn_event_at` (unix-ms)
+// stamps every triple with the turn's time when known.
+pub(crate) fn triples_from_raw(raw: Vec<RawTriple>, turn_event_at: Option<i64>) -> Vec<Triple> {
+    raw.into_iter().filter_map(|t| {
         let subject = t.subject.trim().to_string();
         let predicate = t.predicate.trim().to_ascii_lowercase();
         let fact = t.fact.trim().to_string();
@@ -205,59 +162,35 @@ pub async fn extract_triples(
             if st.is_empty() { "thing".to_string() } else { st }
         };
         Some(Triple {
-            subject,
-            subject_type,
-            predicate,
-            object,
-            value_num: coerce_num(&t.value),
-            value_unit,
-            fact_text: fact,
-            event_at: turn_event_at,
+            subject, subject_type, predicate, object,
+            value_num: coerce_num(&t.value), value_unit,
+            fact_text: fact, event_at: turn_event_at,
         })
     }).collect()
 }
 
-fn triple_extractor_system_prompt() -> String {
-    r#"Extract factual TRIPLES about the USER from one conversation turn, for a knowledge graph used to COUNT and TOTAL things.
+// The triple-extraction rules + schema, appended to the flat memory extractor's
+// prompt when the knowledge graph is on — so ONE extraction call produces both
+// flat facts (`memories`) and typed triples (`triples`). Keep in step with the
+// `RawTriple` fields + the `triples` field on the combined output.
+pub(crate) fn triple_rules() -> &'static str {
+    r#"
 
-Output ONLY a JSON object, no prose, no reasoning, no code fences:
-{"triples":[{"subject":"<the THING the fact is about>","subject_type":"<grouping category>","predicate":"<short relation>","object":"<related named thing, or empty>","value":"<number if any, else empty>","unit":"<usd|hours|days|count|… else empty>","fact":"<one-sentence restatement>"}]}
+ALSO emit a `triples` array alongside `memories`, for a knowledge graph used to COUNT and TOTAL things. Each triple:
+{"subject":"<the THING the fact is about>","subject_type":"<grouping category>","predicate":"<short relation>","object":"<related named thing, or empty>","value":"<number if any, else empty>","unit":"<usd|hours|days|count|… else empty>","fact":"<one-sentence restatement>"}
 
-Rules:
-- Extract ONLY facts the USER stated or implied about themselves. Ignore the
-  assistant's words, general knowledge, and quoted third parties.
-- ONE triple per fact. Decompose "I spent $25 on a chain and $40 on tires" into
-  TWO triples.
-- `subject` is the SPECIFIC THING the fact is about — the item owned, the place
-  visited, the expense, the activity — **NOT the word "user"**. "I own a peace
-  lily" → subject "peace lily" (not "user"). "I wore a navy blazer" → subject
-  "navy blazer".
-- `subject_type` is the GROUP that thing belongs to, so siblings can be counted
-  together. Use the SAME type string for things of the same kind: every plant →
-  "plant"; every clothing item → "clothing"; every bike cost → "bike_expense";
-  every road trip → "road_trip"; every movie watched → "movie". This is what
-  makes "how many plants?" or "total bike spend?" answerable exactly.
-- `predicate`: the relation to the user ("owned","worn","visited","cost",
-  "lasted","watched","lent").
-- `value` + `unit`: fill whenever the fact has a NUMBER. "$25" → value 25, unit
-  "usd". "3 hours" → value 3, unit "hours". This is what lets totals be exact.
-- `object`: another named thing the fact links to (e.g. who you lent it to),
-  else empty.
+Triple rules:
+- Only facts the USER stated/implied about themselves; ONE triple per fact ("$25 chain and $40 tyres" → TWO triples).
+- `subject` is the SPECIFIC thing (item owned, place visited, expense) — NOT the word "user": "I own a peace lily" → subject "peace lily".
+- `subject_type` is the GROUP it belongs to, the SAME string for siblings so they count together: every plant → "plant"; every clothing item → "clothing"; every bike cost → "bike_expense"; every movie → "movie". This is what makes "how many plants?" / "total bike spend?" exact.
+- `predicate`: the relation ("owned","worn","visited","cost","lasted","watched","lent").
+- `value`+`unit`: fill whenever there is a NUMBER ("$25" → value 25, unit "usd"; "3 hours" → value 3, unit "hours") — this is what makes totals exact.
+- `object`: another named thing the fact links to, else empty.
 - `fact`: a plain one-sentence restatement.
-- For a plain attribute of the user with nothing to count (job, hometown), it is
-  fine to use subject "user" (e.g. subject "user", predicate "works at", object
-  "Google").
-
-Examples:
-USER: "I bought a peace lily and a snake plant this week, and spent $25 on a bike chain."
-{"triples":[
-{"subject":"peace lily","subject_type":"plant","predicate":"acquired","object":"","value":"","unit":"","fact":"User acquired a peace lily."},
-{"subject":"snake plant","subject_type":"plant","predicate":"acquired","object":"","value":"","unit":"","fact":"User acquired a snake plant."},
-{"subject":"bike chain","subject_type":"bike_expense","predicate":"cost","object":"","value":"25","unit":"usd","fact":"User spent $25 on a bike chain."}
-]}
-
-Return {"triples":[]} if nothing factual about the user was stated."#
-        .to_owned()
+- A plain user attribute with nothing to count (job, hometown) may use subject "user".
+- Use "triples":[] when nothing countable was stated.
+Example — USER "I bought a peace lily and spent $25 on a bike chain":
+"triples":[{"subject":"peace lily","subject_type":"plant","predicate":"acquired","object":"","value":"","unit":"","fact":"User acquired a peace lily."},{"subject":"bike chain","subject_type":"bike_expense","predicate":"cost","object":"","value":"25","unit":"usd","fact":"User spent $25 on a bike chain."}]"#
 }
 
 #[cfg(test)]

@@ -1238,6 +1238,153 @@ function AppearanceTab({
 
 // ── Providers tab ─────────────────────────────────────────────────────────────
 
+// One configured entry in `providers.openai_compat_extra`.
+type CompatEntry = {
+  enabled?: boolean
+  name?: string
+  api_key?: string
+  base_url?: string
+  default_model?: string
+  auth_style?: string
+  timeout_secs?: number
+  context_length_tokens?: number | null
+}
+
+// A single editable card for one extra OpenAI-compatible provider, with its own
+// Test (fetch /v1/models + a 1-token generation) keyed off the provider's name.
+function ExtraCompatCard({ entry, onPatch, onRemove }: {
+  entry:    CompatEntry
+  onPatch:  (field: keyof CompatEntry, value: unknown) => void
+  onRemove: () => void
+}) {
+  const name    = entry.name ?? ''
+  const enabled = entry.enabled !== false
+  const urlVal  = entry.base_url ?? ''
+  const canTest = enabled && name.trim() !== '' && isHttpUrl(urlVal)
+  type TestStatus =
+    | { kind: 'loading' }
+    | { kind: 'ok'; count: number; latencyMs: number }
+    | { kind: 'error'; message: string }
+  const [status, setStatus] = useState<TestStatus | null>(null)
+  const qc = useQueryClient()
+
+  const runTest = async () => {
+    setStatus({ kind: 'loading' })
+    const t0 = performance.now()
+    try {
+      const cat = await catalogApi.fetch(name, true)
+      const gen = await providersApi.test(name)
+      const ms  = Math.round(performance.now() - t0)
+      if (!gen.ok) setStatus({ kind: 'error', message: gen.error || `model ${gen.model} failed to generate` })
+      else         setStatus({ kind: 'ok', count: cat.entries.length, latencyMs: ms })
+      qc.invalidateQueries({ queryKey: ['provider-catalog', name] })
+    } catch (e: unknown) {
+      const axMsg = (e as { response?: { data?: string | { error?: string } } })?.response?.data
+      const human = typeof axMsg === 'string' ? axMsg
+        : (typeof axMsg === 'object' && axMsg?.error) ? axMsg.error
+        : (e instanceof Error ? e.message : String(e))
+      setStatus({ kind: 'error', message: human })
+    }
+  }
+
+  return (
+    <div style={{
+      border: '1px solid var(--border)', borderRadius: 'var(--radius-2)',
+      padding: 'var(--space-3)', marginBottom: 'var(--space-3)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 'var(--space-2)' }}>
+        <Toggle value={enabled} onChange={(v) => onPatch('enabled', v)} />
+        <strong style={{ flexShrink: 0 }}>{name.trim() || '(unnamed provider)'}</strong>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          {status?.kind === 'ok' && <span style={{ color: 'var(--ok, #2e7d32)', fontSize: 13 }}>✓ {status.count} models · {status.latencyMs} ms</span>}
+          {status?.kind === 'error' && <span title={status.message} style={{ color: 'var(--danger, #c62828)', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 320 }}>✗ {status.message}</span>}
+          <button type="button" onClick={runTest} disabled={!canTest || status?.kind === 'loading'}
+            style={{ padding: '4px 12px', cursor: canTest ? 'pointer' : 'not-allowed', opacity: canTest ? 1 : 0.5 }}
+            title={canTest ? 'Fetch models + a 1-token generation' : 'Set a name + a valid Base URL first'}>
+            {status?.kind === 'loading' ? 'Testing…' : 'Test'}
+          </button>
+          <button type="button" onClick={onRemove} title="Remove this provider"
+            style={{ padding: '4px 8px', cursor: 'pointer' }}>
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+      <Field label="Name" desc="Shown in logs + the model/primary pickers. Must be unique. Leave empty to ignore this entry.">
+        <TextInput value={name} onChange={(v) => onPatch('name', v)} placeholder="lan-lmstudio" mono />
+      </Field>
+      <Field label="Base URL" desc="OpenAI-compatible /v1 endpoint (no trailing slash).">
+        <TextInput value={urlVal} onChange={(v) => onPatch('base_url', v)} placeholder="http://192.0.2.50:1234/v1" mono />
+      </Field>
+      <Field label="API key" desc="Leave empty only when Auth style is 'None'.">
+        <TextInput value={entry.api_key ?? ''} onChange={(v) => onPatch('api_key', v)} placeholder="sk-…" type="password" mono />
+      </Field>
+      <Field label="Default model" desc="Picked from the endpoint's /v1/models once name + Base URL (+ key) are set.">
+        <ModelSelect
+          provider={name}
+          catalogEnabled={enabled && name.trim() !== '' && isHttpUrl(urlVal)}
+          value={entry.default_model ?? ''}
+          onChange={(v) => onPatch('default_model', v)}
+          placeholder="qwen3.6-35b-a3b"
+        />
+      </Field>
+      <Field label="Auth style" desc="'bearer' for most gateways, 'azure' for Azure OpenAI (api-key header), 'none' for unsecured local endpoints.">
+        <SelectInput value={entry.auth_style ?? 'bearer'} onChange={(v) => onPatch('auth_style', v)}
+          options={[
+            { value: 'bearer', label: 'Bearer (default)' },
+            { value: 'azure',  label: 'Azure (api-key header)' },
+            { value: 'none',   label: 'None (anonymous)' },
+          ]} />
+      </Field>
+      <Field label="Timeout (seconds)" desc="Request timeout.">
+        <NumberInput value={entry.timeout_secs ?? 120} onChange={(v) => onPatch('timeout_secs', v)} min={5} max={600} />
+      </Field>
+      <Field label="Context window (tokens, optional)" desc="Per-provider history budget for turns routed here. Leave 0 to use the instance default.">
+        <NumberInput value={entry.context_length_tokens ?? 0} onChange={(v) => onPatch('context_length_tokens', v > 0 ? v : null)} min={0} max={1000000} />
+      </Field>
+    </div>
+  )
+}
+
+// The repeatable list of additional OpenAI-compatible providers. Edits the
+// `providers.openai_compat_extra` array AS A WHOLE (setPath can't descend into
+// array indices — it would turn the array into an object), so add/remove/patch
+// all go through a single `set('providers.openai_compat_extra', nextArray)`.
+function ExtraCompatProviders({ draft, set }: {
+  draft: Config
+  set:   (p: string, v: unknown) => void
+}) {
+  const extras = (getPath(draft, 'providers.openai_compat_extra') as CompatEntry[] | undefined) ?? []
+  const update = (next: CompatEntry[]) => set('providers.openai_compat_extra', next)
+  const patch  = (i: number, field: keyof CompatEntry, value: unknown) =>
+    update(extras.map((e, idx) => (idx === i ? { ...e, [field]: value } : e)))
+  const add    = () => update([...extras, {
+    enabled: true, name: '', base_url: '', api_key: '', default_model: '',
+    auth_style: 'bearer', timeout_secs: 120,
+  }])
+
+  return (
+    <div className={styles.section}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 'var(--space-2)' }}>
+        <h3 className={styles.sectionTitle} style={{ margin: 0 }}>Additional OpenAI-compatible providers</h3>
+        <button type="button" onClick={add} style={{ marginLeft: 'auto', padding: '4px 12px', cursor: 'pointer' }}>
+          + Add provider
+        </button>
+      </div>
+      <p className={styles.fieldDesc ?? ''} style={{ marginTop: 0, opacity: 0.8, fontSize: 13 }}>
+        Add as many OpenAI-compatible endpoints as you like (LM Studio, vLLM, LiteLLM, cloud gateways).
+        Each registers as a first-class provider — selectable as the primary, offered in the model
+        picker, and usable for failover. Changes take effect after Save + a server restart.
+      </p>
+      {extras.length === 0
+        ? <p style={{ opacity: 0.7, fontSize: 13 }}>None yet — click “Add provider”.</p>
+        : extras.map((e, i) => (
+            <ExtraCompatCard key={i} entry={e}
+              onPatch={(f, v) => patch(i, f, v)} onRemove={() => update(extras.filter((_, idx) => idx !== i))} />
+          ))}
+    </div>
+  )
+}
+
 function ProvidersTab({
   set, str, num, draft,
 }: {
@@ -1247,6 +1394,10 @@ function ProvidersTab({
   draft: Config
 }) {
   const failoverValue = getPath(draft, 'failover_providers') as string[] | null | undefined
+  // Names of configured extras, for the primary-provider picker below.
+  const extraNames = ((getPath(draft, 'providers.openai_compat_extra') as CompatEntry[] | undefined) ?? [])
+    .map((e) => (e.name ?? '').trim())
+    .filter((n) => n !== '')
   return (
     <div className={styles.tabBody}>
       <WslUrlHint />
@@ -1268,6 +1419,7 @@ function ProvidersTab({
               { value: 'anthropic',      label: 'Anthropic (Claude)' },
               { value: 'gemini',         label: 'Google Gemini' },
               { value: 'openai_compat',  label: 'OpenAI-compatible (custom)' },
+              ...extraNames.map((n) => ({ value: n, label: `${n} (OpenAI-compatible)` })),
             ]}
           />
         </Field>
@@ -1527,6 +1679,8 @@ function ProvidersTab({
           />
         </Field>
       </ProviderSection>
+
+      <ExtraCompatProviders draft={draft} set={set} />
     </div>
   )
 }
@@ -3382,27 +3536,28 @@ function MemoryTab({
         </Field>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Knowledge graph (experimental — not yet active)">
+      <CollapsibleSection title="Knowledge graph">
         <p className={styles.sectionDesc}>
-          Temporal knowledge-graph memory — facts as typed, timestamped triples (subject →
-          predicate → object|value) so aggregation/counting questions resolve against exact
-          set membership instead of fuzzy top-k retrieval. <strong>Designed but not yet wired
-          to a live per-turn writer</strong>, so enabling it currently has no effect outside
-          the benchmark (nothing populates the graph during normal turns). Kept here so the
-          setting is ready when the writer lands. Off by default.
+          Temporal knowledge-graph memory — facts stored as typed, timestamped triples (subject →
+          predicate → object | value) so "how many…?" / "total…?" questions resolve against exact
+          set membership instead of fuzzy top-k retrieval. When on, the memory extractor writes
+          triples on each turn — in the SAME extraction call as flat facts, so no extra model
+          call — and recall adds the complete record set for the entities a question is about.
+          It's populated as you talk, so it needs memory <strong>Capture</strong> (above) on.
+          Additive and off by default.
         </p>
-        <Field label="Enabled" desc="Turn on the graph layer. No effect today — there is no live per-turn writer yet; the per-turn graph read and its completeness claim are disabled until one exists.">
+        <Field label="Enabled" desc="Turn the knowledge-graph layer on: the extractor records typed triples each turn and recall injects exact set-membership context for counting/aggregation. Pairs with Sleep-like consolidation below.">
           <Toggle value={bool('memory.graph.enabled', false)} onChange={(v) => set('memory.graph.enabled', v)} />
         </Field>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Sleep-like consolidation (inert until the graph writer lands)">
+      <CollapsibleSection title="Sleep-like consolidation">
         <p className={styles.sectionDesc}>
-          Phased nightly clean-up of the knowledge graph — deterministic, MIRA-side. Each phase
-          independently togglable. <strong>These operate on the knowledge graph, which has no
-          live per-turn writer yet, so they are currently no-ops outside the benchmark.</strong>
-          The "Run now" button below still works against whatever is in the graph (nothing, in
-          normal operation).
+          Phased nightly clean-up of the knowledge graph — deterministic, MIRA-side, no LLM. Each
+          phase is independently togglable and runs in the nightly rollup tick. Requires the
+          <strong> Knowledge graph</strong> above to be on, since these passes operate on its
+          edges. Use "Run now" to apply all phases to your real graph immediately. All off by
+          default.
         </p>
         <Field label="Contradictions (Phase C)" desc="Resolve single-valued-predicate contradictions (works_at, lives_in, married_to, …). When multiple live edges share (subject, predicate), keep the newest and close older edges' valid_to. Pure SQL + curated predicate list. Audit-preserving — older facts are time-bounded, not deleted.">
           <Toggle value={bool('memory.consolidation.contradictions_enabled', false)} onChange={(v) => set('memory.consolidation.contradictions_enabled', v)} />

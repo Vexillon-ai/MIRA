@@ -479,7 +479,7 @@ impl AgentCore {
             let distilled = if let Some(p) = provider {
                 memory.auto_extract_llm_and_store(
                     &p, &umsg, &amsg, &uid, &chan, conv.as_deref(), None,
-                    &cats, crate::memory::auto_extract::ConfidenceTier::Low, true,
+                    &cats, crate::memory::auto_extract::ConfidenceTier::Low, true, None,
                 ).await.candidates
             } else {
                 0
@@ -533,7 +533,7 @@ impl AgentCore {
         let stats = if let Some(p) = &provider {
             self.memory.auto_extract_llm_and_store(
                 p, input, "", user_id, channel, conv.as_deref(), None,
-                &cats, crate::memory::auto_extract::ConfidenceTier::Low, true,
+                &cats, crate::memory::auto_extract::ConfidenceTier::Low, true, None,
             ).await
         } else {
             crate::memory::ExtractStats::default()
@@ -1290,6 +1290,7 @@ impl AgentCore {
             let mem = memory_hook::pre_hook_via_router(
                 &router, user_id, &groups, input, self.config.memory.context_top_k,
                 include_unavailable, acct_username.as_deref(), acct_email.as_deref(),
+                Some(&self.memory),
             ).await;
             // B2d: one-shot event so the UI can render per-source memory pills +
             // a "store unavailable" badge, before any tokens arrive.
@@ -2359,7 +2360,7 @@ impl AgentCore {
                             tokio::spawn(async move {
                                 memory.auto_extract_llm_and_store(
                                     &provider, &umsg, &amsg, &uid, &chan,
-                                    conv.as_deref(), None, &cats, min_conf, false,
+                                    conv.as_deref(), None, &cats, min_conf, false, None,
                                 ).await;
                             });
                         }
