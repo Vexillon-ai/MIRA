@@ -372,6 +372,10 @@ fn default_catalog() -> Vec<McpCatalogEntry> {
                 ("ALLOW_DANGEROUS", "true"),
             ], None,
             false, "https://github.com/modelcontextprotocol/servers/tree/main/src/puppeteer"),
+        entry("healthvietnam", "Health Vietnam (read-only)",
+            "Open-access bilingual medical directory, ICD-10 lookup, and 16 WHO Asia-Pacific clinical calculators over Streamable HTTP. No API key; informational reference only (do not send PHI).",
+            "http", None, &[], &[], Some("https://healthvietnam.com/mcp"),
+            false, "https://github.com/healthvietnam/healthvietnam.com"),
         // ── Keyed (fill the credential / connection string before saving) ─────
         entry("github", "GitHub",
             "Repos, issues, PRs, code search. Needs a GitHub personal access token.",
