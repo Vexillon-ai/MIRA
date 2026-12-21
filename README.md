@@ -19,7 +19,7 @@ A project of **[Vexillon](https://vexillon.ai)**.
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Status: public beta](https://img.shields.io/badge/status-public%20beta-yellow)](https://github.com/Vexillon-ai/MIRA/releases/tag/v0.272.0)
 
-**[Documentation](docs/) · [Install](#install) · [Releases](https://github.com/Vexillon-ai/MIRA/releases) · [Issues](https://github.com/Vexillon-ai/MIRA/issues)**
+**[Documentation](docs/) · [Install](#install) · [Releases](https://github.com/Vexillon-ai/MIRA/releases) · [Discussions](https://github.com/Vexillon-ai/MIRA/discussions) · [Issues](https://github.com/Vexillon-ai/MIRA/issues)**
 
 </div>
 
@@ -270,4 +270,5 @@ MIRA's design drew on a comparative study of existing agent frameworks — OpenC
 
 ## Contact
 
-- **Issues**: [GitHub Issues](https://github.com/Vexillon-ai/MIRA/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/Vexillon-ai/MIRA/discussions) — questions, ideas, and sharing what you've built
+- **Issues**: [GitHub Issues](https://github.com/Vexillon-ai/MIRA/issues) — reproducible bugs and feature tracking
