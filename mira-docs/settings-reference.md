@@ -212,6 +212,7 @@ _Persistent memory system and vector search settings._
 - **`memory.embedding_cache_size`** (integer) — Maximum number of embedding vectors to keep in the in-memory LRU cache. Higher values reduce repeated embedding requests at the cost of RAM.
 - **`memory.similarity_threshold`** (number) — Minimum cosine similarity score (0.0–1.0) required for a memory to appear in semantic search results. Higher values return fewer but more precise matches. Start at 0.6 and tune as needed.
 - **`memory.context_top_k`** (integer) — How many memories the per-turn context hook retrieves and injects into the prompt. Higher helps aggregation / 'how many' / multi-session questions at the cost of a larger prompt. Default 15.
+- **`memory.voice_context_top_k`** (integer) — Recall depth on the voice channel only. Spoken replies are short and the top-ranked memories are the relevant ones, so voice uses a tighter cap for a smaller prompt / faster first token. Capped to never exceed context_top_k. Other channels use context_top_k.
 - **`memory.retention_days`** (integer) — How many days a deleted memory is retained before it is permanently removed. A purge runs at startup and then every few hours. 0 = never purge (keep for audit indefinitely). Default 30.
 - **`memory.indexer`** (object) — Background transcript indexer. Embeds historical chat messages into message_vectors so semantic recall can reach past conversations. Disabling stops new inserts but leaves existing vectors intact.
 - **`memory.indexer.enabled`** (boolean) — Enable the background indexer. Defaults to true. Set to false to disable transcript semantic indexing entirely.
@@ -344,6 +345,8 @@ _Agent reasoning and tool-calling behaviour._
 - **`agent.tool_selection.min_similarity`** (number) — Minimum cosine similarity (0.0-1.0) for a tool to be included by semantic match.
 - **`agent.tool_selection.stickiness_turns`** (integer) — Tools used earlier in a conversation stay active for this many subsequent turns.
 - **`agent.tool_selection.expose_find_tools`** (boolean) — Expose the find_tools meta-tool so the model can pull in any tool on demand (progressive disclosure). Recommended on.
+- **`agent.tool_selection.voice_core_tools`** (array) — Core tool set for the voice channel only. Voice forces adaptive + find_tools, so a lean core keeps the cached voice prefix small for a fast first token; every other tool stays reachable via find_tools. Other channels use core_tools unchanged. Supports trailing-* globs.
+- **`agent.tool_selection.find_tools_min_similarity`** (number) — Minimum cosine similarity (0.0-1.0) a tool must reach to be loaded by a find_tools search. Stricter than min_similarity so that searching for a capability already loaded doesn't pull in unrelated next-best tools (which would bust the prompt cache); when nothing clears the floor the model is told to use its current tools. 0 disables the gate.
 - **`agent.tools`** (object) — Per-tool enable/disable switches. All tools are disabled by default for security.
 - **`agent.tools.shell`** (object) — Shell command execution tool. Disabled by default. Enable only on trusted deployments.
 - **`agent.tools.shell.enabled`** (boolean) — 

@@ -75,20 +75,27 @@ pub fn find_tools_hint(loaded: usize, total: usize) -> Option<String> {
 }
 
 /// Rank the full catalog for an on-demand `find_tools` query: top-`k` by
-/// cosine, excluding already-active tools and `find_tools` itself. No
-/// min-similarity gate — the model explicitly asked, so return the best
-/// matches regardless.
+/// cosine, excluding already-active tools and `find_tools` itself, keeping only
+/// matches at or above `min_sim`. The floor stops a search for
+/// a capability the model ALREADY has loaded from dragging in the next-best but
+/// unrelated tools: with the real match excluded (already active), the leftover
+/// top-`k` were junk (e.g. `find_tools("weather")` → calendar/timezone tools),
+/// and loading them busts the prompt cache for ~2s of no benefit. An empty
+/// result makes the loop tell the model to use its current tools. `min_sim <= 0`
+/// restores the old gate-free behaviour.
 pub fn rank_for_expand(
     all_names: &[String],
     index:     &ToolIndex,
     query_emb: &[f32],
     exclude:   &[String],
     k:         usize,
+    min_sim:   f32,
 ) -> Vec<String> {
     let ex: HashSet<&str> = exclude.iter().map(|s| s.as_str()).collect();
     let mut scored: Vec<(&str, f32)> = all_names.iter()
         .filter(|n| !ex.contains(n.as_str()) && n.as_str() != FIND_TOOLS_NAME)
         .filter_map(|n| index.get(n).map(|v| (n.as_str(), cosine(query_emb, v))))
+        .filter(|(_, s)| *s >= min_sim)
         .collect();
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     scored.into_iter().take(k).map(|(n, _)| n.to_string()).collect()
@@ -258,6 +265,8 @@ mod tests {
             min_similarity: min,
             stickiness_turns: 6,
             expose_find_tools: true,
+            voice_core_tools: vec!["now".into(), "weather".into()],
+            find_tools_min_similarity: 0.50,
         }
     }
 

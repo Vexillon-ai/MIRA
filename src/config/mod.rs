@@ -1489,6 +1489,13 @@ pub struct MemoryConfig {
     #[serde(default = "default_context_top_k")]
     pub context_top_k: usize,
 
+    // Recall depth on the VOICE channel only. Spoken replies are
+    // short (2-3 sentences) and the top-ranked memories are the relevant ones, so
+    // voice uses a tighter cap to keep the prompt small and the first token fast.
+    // Capped to never exceed `context_top_k`. Other channels use `context_top_k`.
+    #[serde(default = "default_voice_context_top_k")]
+    pub voice_context_top_k: usize,
+
     // How many days a soft-deleted memory is retained before it is PERMANENTLY
     // removed (a boot-time purge). 0 = never purge (keep for audit indefinitely).
     // Default 30 so "deleted" eventually means gone, for privacy.
@@ -1580,6 +1587,7 @@ impl Default for MemoryConfig {
             embedding_cache_size: default_embedding_cache_size(),
             similarity_threshold: default_similarity_threshold(),
             context_top_k:        default_context_top_k(),
+            voice_context_top_k:  default_voice_context_top_k(),
             retention_days:       default_retention_days(),
             auto_extract:         AutoExtractConfig::default(),
             indexer:              IndexerConfig::default(),
@@ -2583,6 +2591,23 @@ pub struct ToolSelectionConfig {
     /// on demand (progressive disclosure). Strongly recommended on.
     #[serde(default = "default_true")]
     pub expose_find_tools: bool,
+    /// Core tool set for the **voice channel only**.
+    /// Voice forces adaptive + `find_tools`, so a lean core keeps the cached
+    /// voice prefix small (fast first token); every other tool stays reachable
+    /// via `find_tools` on the turns that need it. Other channels use
+    /// [`Self::core_tools`] unchanged. Supports trailing-`*` globs.
+    #[serde(default = "default_voice_core_tools")]
+    pub voice_core_tools: Vec<String>,
+
+    /// Minimum cosine similarity a tool must reach to be loaded by a `find_tools`
+    /// search. The initial selection uses the looser
+    /// [`Self::min_similarity`]; `find_tools` is stricter so that searching for a
+    /// capability already loaded (e.g. `weather`, which is in the core) doesn't
+    /// drag in unrelated next-best tools and bust the prompt cache. When nothing
+    /// clears the floor the model is told to use its current tools. 0 disables
+    /// the gate (load the top matches regardless, as before).
+    #[serde(default = "default_find_tools_min_similarity")]
+    pub find_tools_min_similarity: f32,
 }
 
 fn default_tool_selection_mode() -> String { "all".to_string() }
@@ -2603,8 +2628,21 @@ fn default_core_tools() -> Vec<String> {
         "pending_approvals".to_string(), "approve_pending".to_string(), "reject_pending".to_string(),
     ]
 }
+fn default_voice_core_tools() -> Vec<String> {
+    // Lean voice prefix: a plain spoken turn needs the clock
+    // and weather inline; memory recall is auto-injected (not a tool) and every
+    // other tool is one `find_tools` hop away. Keeps the cached voice prefix
+    // ~2k tokens smaller than the full `core_tools` globs would.
+    vec!["now".to_string(), "weather".to_string()]
+}
 fn default_tool_top_k() -> usize { 8 }
 fn default_tool_min_similarity() -> f32 { 0.30 }
+// Stricter than the initial-selection floor (0.30): find_tools runs on the full
+// catalog with the already-loaded tools excluded, so a low gate lets a search
+// for an already-present capability pull in unrelated next-best tools. 0.50
+// keeps genuine matches while dropping the junk; tune down if real discovery
+// starts returning "no tools matched" for capabilities that do exist.
+fn default_find_tools_min_similarity() -> f32 { 0.50 }
 fn default_tool_stickiness_turns() -> usize { 6 }
 
 impl Default for ToolSelectionConfig {
@@ -2616,6 +2654,8 @@ impl Default for ToolSelectionConfig {
             min_similarity:   default_tool_min_similarity(),
             stickiness_turns: default_tool_stickiness_turns(),
             expose_find_tools: true,
+            voice_core_tools: default_voice_core_tools(),
+            find_tools_min_similarity: default_find_tools_min_similarity(),
         }
     }
 }
@@ -4047,6 +4087,7 @@ fn default_embedding_dim()       -> usize   { 384 }
 fn default_embedding_cache_size()-> usize   { 1000 }
 fn default_similarity_threshold()-> f32     { 0.6 }
 fn default_context_top_k()       -> usize   { 15 }
+fn default_voice_context_top_k() -> usize   { 7 }
 fn default_retention_days()      -> u32     { 30 }
 
 fn default_cleanup_interval()    -> u64     { 600 }

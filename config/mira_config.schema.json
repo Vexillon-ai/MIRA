@@ -955,6 +955,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "voice_context_top_k": {
+          "description": "Recall depth on the voice channel only. Spoken replies are short and the top-ranked memories are the relevant ones, so voice uses a tighter cap for a smaller prompt / faster first token. Capped to never exceed context_top_k. Other channels use context_top_k.",
+          "type": "integer",
+          "minimum": 0
+        },
         "retention_days": {
           "description": "How many days a deleted memory is retained before it is permanently removed. A purge runs at startup and then every few hours. 0 = never purge (keep for audit indefinitely). Default 30.",
           "type": "integer",
@@ -1616,6 +1621,15 @@
             "expose_find_tools": {
               "description": "Expose the find_tools meta-tool so the model can pull in any tool on demand (progressive disclosure). Recommended on.",
               "type": "boolean"
+            },
+            "voice_core_tools": {
+              "description": "Core tool set for the voice channel only. Voice forces adaptive + find_tools, so a lean core keeps the cached voice prefix small for a fast first token; every other tool stays reachable via find_tools. Other channels use core_tools unchanged. Supports trailing-* globs.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "find_tools_min_similarity": {
+              "description": "Minimum cosine similarity (0.0-1.0) a tool must reach to be loaded by a find_tools search. Stricter than min_similarity so that searching for a capability already loaded doesn't pull in unrelated next-best tools (which would bust the prompt cache); when nothing clears the floor the model is told to use its current tools. 0 disables the gate.",
+              "type": "number"
             }
           }
         },

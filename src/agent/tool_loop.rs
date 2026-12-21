@@ -541,8 +541,28 @@ pub async fn run_tool_loop_with_provider_context(
     };
     messages.push(ChatMessage::user(nudge.to_string()));
     let mut final_opts = options.clone();
-    final_opts.tools       = None;
-    final_opts.tool_choice = None;
+    // Keep the SAME tool-spec block as the rounds, but
+    // disable calling with `tool_choice:"none"`. Dropping `tools` entirely shrinks
+    // this request's prompt prefix to `system + messages` (no tool block), which
+    // overwrites the provider's slot cache; the NEXT turn (which carries the full
+    // tool block again) then shares only the system message with the slot and
+    // reprocesses everything after it — the "886-token" Spanish cache miss
+    // we traced to this third, tool-less request. Re-deriving the
+    // block from the post-loop `active` set keeps it byte-identical to the final
+    // round (core + find_tools + any find_tools-loaded tools), so the slot cache
+    // survives and the next turn reuses system + tools. `tool_choice` is a
+    // decoding directive, not part of the cached prompt prefix, so "auto" vs
+    // "none" doesn't change the cached bytes. The nudge message already tells the
+    // model to stop calling tools, and the reply is still buffered + sanitized
+    // below, so keeping the specs present changes no user-visible behaviour.
+    let final_specs = round_tool_specs(tools, active.as_deref(), find_tools_on, original_active_len);
+    if final_specs.is_empty() {
+        final_opts.tools       = None;
+        final_opts.tool_choice = None;
+    } else {
+        final_opts.tools       = Some(final_specs);
+        final_opts.tool_choice = Some(serde_json::json!("none"));
+    }
 
     // Buffer this nudge instead of live-streaming it. With the tool list
     // removed, a harmony model (gpt-oss) can emit a raw tool call into the
@@ -2011,7 +2031,13 @@ Nice to meet you!
             async fn generate(&self, _msgs: &[ChatMessage], opts: &GenerationOptions)
                 -> Result<GenerationResponse, MiraError>
             {
-                let tool_calls = if opts.tools.is_some() {
+                // A real model calls tools while they're offered AND calling is
+                // allowed; the final nudge round keeps the tool specs (so the
+                // prompt-cache prefix is preserved) but sets
+                // `tool_choice:"none"`, which tells the model to answer instead.
+                let calling_allowed = opts.tools.is_some()
+                    && opts.tool_choice.as_ref() != Some(&serde_json::json!("none"));
+                let tool_calls = if calling_allowed {
                     let n = self.tool_rounds.fetch_add(1, Ordering::SeqCst);
                     Some(vec![crate::types::ToolCall::new(
                         "noop", serde_json::json!({ "round": n }),

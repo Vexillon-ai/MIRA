@@ -274,7 +274,10 @@ impl crate::agent::tool_select::ToolExpander for AgentCore {
         let mut index = self.tool_index.lock().await;
         index.ensure_current(&self.tools, &self.memory).await;
         // Rank only within the user's allow-list `pool` — never the full registry.
-        crate::agent::tool_select::rank_for_expand(pool, &index, &q, already_active, 6)
+        // The min-similarity floor keeps a search for an
+        // already-loaded capability from loading unrelated next-best tools.
+        let min_sim = self.config.agent.tool_selection.find_tools_min_similarity;
+        crate::agent::tool_select::rank_for_expand(pool, &index, &q, already_active, 6, min_sim)
             .into_iter()
             .filter_map(|name| {
                 self.tools.get(&name).map(|t| {
@@ -1154,11 +1157,19 @@ impl AgentCore {
         summary.covered_messages = covered;
         let to_fold = &history[covered..skip];
         if !to_fold.is_empty() {
+            // Compaction is BACKGROUND work (summarising old
+            // turns), so it must not ride a per-turn provider override. Prefer the
+            // reasoning `classifier_provider`; else fall back to the instance
+            // default/primary (`self.provider`), NOT the turn's `provider`. On a
+            // voice turn the latter is the voice provider, and
+            // summarising on it put unlabelled POST /chat/completions on the
+            // voice bus between turns. Mirrors the classifier fallback a few
+            // hundred lines up (`self.classifier_provider.get().unwrap_or(&self.provider)`).
             let comp_provider: &dyn ModelProvider = self
                 .classifier_provider
                 .get()
                 .map(|a| a.as_ref())
-                .unwrap_or_else(|| provider.as_ref());
+                .unwrap_or_else(|| self.provider.as_ref());
             let summarizer = crate::summarizer::ContextSummarizer::new();
             match summarizer
                 .rewrite(
@@ -1287,8 +1298,15 @@ impl AgentCore {
                 .and_then(|a| a.get_user(user_id).ok().flatten())
                 .map(|u| (Some(u.username), u.email))
                 .unwrap_or((None, None));
+            // Voice uses a tighter recall cap (short spoken replies
+            // need fewer facts) — never above the global `context_top_k`.
+            let recall_top_k = if voice {
+                self.config.memory.voice_context_top_k.min(self.config.memory.context_top_k)
+            } else {
+                self.config.memory.context_top_k
+            };
             let mem = memory_hook::pre_hook_via_router(
-                &router, user_id, &groups, input, self.config.memory.context_top_k,
+                &router, user_id, &groups, input, recall_top_k,
                 include_unavailable, acct_username.as_deref(), acct_email.as_deref(),
                 Some(&self.memory),
             ).await;
@@ -1663,6 +1681,10 @@ impl AgentCore {
             if voice {
                 t.mode = "adaptive".to_string();
                 t.expose_find_tools = true;
+                // Lean voice core set (default now+weather); the
+                // rest stay reachable via find_tools. Voice channel only — other
+                // channels keep their configured `core_tools`.
+                t.core_tools = t.voice_core_tools.clone();
             }
             t
         };
@@ -1923,6 +1945,18 @@ impl AgentCore {
                     if ts_cfg.expose_find_tools {
                         let core = crate::agent::tool_select::core_tools_only(&pool, &ts_cfg);
                         debug!("prompt_cache on → cacheable core toolset ({} of {}) + find_tools", core.len(), pool.len());
+                        if voice {
+                            // Fingerprint the cacheable voice prefix
+                            // (system message text + ordered core tool names). It must
+                            // be IDENTICAL across every turn of a session; if a provider
+                            // reports a cache miss while this stays constant the miss is
+                            // provider-side (eviction/restart), not a MIRA prefix change.
+                            use std::hash::{Hash, Hasher};
+                            let mut h = std::collections::hash_map::DefaultHasher::new();
+                            if let Some(sys) = messages.first() { sys.content.hash(&mut h); }
+                            core.iter().for_each(|n| n.hash(&mut h));
+                            debug!("voice prefix fingerprint {:016x} (core={:?})", h.finish(), core);
+                        }
                         Some(core)
                     } else {
                         None // no find_tools recovery → keep the full (cacheable) set
@@ -2913,8 +2947,9 @@ fn build_voice_addendum(
                  look something up. \
                  For ANY weather, temperature, rain or forecast question — any place, \
                  any language, any day (today, tomorrow, right now) — you MUST call the \
-                 weather tool and answer only from its result. If the weather tool is \
-                 not in your list, call find_tools to load it first, then call it. Never \
+                 weather tool and answer only from its result. The weather and time \
+                 tools are already loaded: call them directly, never find_tools for \
+                 them. Never \
                  state weather conditions, temperatures or a forecast from your own \
                  knowledge, and if the tool reports a failure, say you couldn't get the \
                  weather right now rather than guess."
