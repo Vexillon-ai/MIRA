@@ -1,0 +1,47 @@
+title: "[Q] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Need help with MIRA? Ask here. To get a good answer quickly:
+
+        - Search existing Q&A first — your question may already be answered.
+        - If you've hit a reproducible **bug**, please open an
+          [issue](https://github.com/Vexillon-ai/MIRA/issues) instead.
+        - **Never paste secrets** — API keys, tokens, or `jwt_secret` values.
+          Redact them before posting.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and what's blocking you?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Steps you've already taken, and what happened.
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: MIRA version
+      description: Output of `mira --version` (if relevant).
+      placeholder: "0.399.0"
+    validations:
+      required: false
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux (x86_64)
+        - Linux (aarch64)
+        - macOS
+        - Windows
+        - Docker / container
+        - Other
+    validations:
+      required: false

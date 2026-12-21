@@ -1,0 +1,49 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing an idea for MIRA! A few things that help us act on it:
+
+        - Search existing discussions first — if your idea is already here, add your
+          thoughts or a 👍 instead of opening a new one.
+        - This is for **open-ended ideas and feature requests**. For a reproducible
+          bug, please open an [issue](https://github.com/Vexillon-ai/MIRA/issues) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the need or friction first — the "why" — before the solution.
+      placeholder: "Today I have to… / I wish MIRA could…"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to see?
+      description: Your proposed idea. Rough is fine — this is a starting point for discussion.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds
+      description: Anything you've tried, or other approaches you considered.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of MIRA does this touch? (Best guess is fine.)
+      options:
+        - Not sure
+        - Memory / knowledge graph
+        - Model providers
+        - MCP / integrations
+        - TUI / interface
+        - Install / deployment
+        - Docs
+        - Other
+    validations:
+      required: false
