@@ -21,22 +21,8 @@
       "type": "string"
     },
     "primary_provider": {
-      "description": "The AI provider MIRA uses for chat by default. Must match the slug of a configured provider under `providers`. Can be switched at runtime with /provider-use.",
-      "type": "string",
-      "enum": [
-        "ollama",
-        "lmstudio",
-        "openrouter",
-        "openai",
-        "opencode",
-        "deepseek",
-        "moonshot",
-        "groq",
-        "xai",
-        "openai_compat",
-        "anthropic",
-        "gemini"
-      ]
+      "description": "The AI provider MIRA uses for chat by default. Either a built-in provider type (one of: ollama, lmstudio, openrouter, openai, opencode, deepseek, moonshot, groq, xai, openai_compat, anthropic, gemini) or the name of a configured providers.openai_compat_extra instance. Validated at startup against the providers you have configured. Can be switched at runtime with /provider-use.",
+      "type": "string"
     },
     "failover_providers": {
       "description": "Ordered list of provider slugs used as AUTOMATIC failover after the primary provider — presence = enabled for fallback, order = priority. Null (default) is fail-closed local-only: only local providers (lmstudio, ollama, a loopback/LAN openai_compat) receive conversations automatically when the primary fails; cloud providers never do. Cloud providers stay available for EXPLICIT model selection regardless — this governs only the silent auto-failover chain, so a local 'heart' can't leak conversations off-box on a crash/timeout. An empty list disables auto-failover entirely (hard fail-closed).",

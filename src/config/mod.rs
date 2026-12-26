@@ -35,6 +35,16 @@ use migrate::{find_legacy_toml, prompt_and_migrate};
 use schema::EXAMPLE_JSONC;
 use validate::validate_config_json;
 
+/// Built-in provider types accepted by `primary_provider` (and the historical
+/// schema enum). A `primary_provider` value outside this set is treated as the
+/// name of a configured `providers.openai_compat_extra` instance and validated
+/// against the live config at load time (see `load`). Keep in sync with the
+/// provider registration in `gateway::builder::build_provider_chain`.
+pub const BUILTIN_PROVIDER_TYPES: &[&str] = &[
+    "ollama", "lmstudio", "openrouter", "openai", "opencode", "deepseek",
+    "moonshot", "groq", "xai", "openai_compat", "anthropic", "gemini",
+];
+
 // ── Top-level config ─────────────────────────────────────────────────────────
 
 // Root MIRA configuration struct.
@@ -4536,6 +4546,30 @@ impl MiraConfig {
         // Apply environment variable overrides
         cfg.apply_env_overrides();
 
+        // Semantic check the JSON schema can't express: `primary_provider` must be
+        // a built-in provider type OR the name of a configured
+        // `providers.openai_compat_extra` instance. The named-instance set is
+        // dynamic (user-defined), so it can't live in the schema `enum`; validate
+        // it here against the effective (post-env) config. Without this an unknown
+        // value silently falls back to LM Studio in the chain builder — fail fast
+        // with an actionable list instead. (Named instances are accepted here the
+        // same way `voice.provider` already accepts them.)
+        {
+            let pp = cfg.primary_provider.as_str();
+            let extra_names: Vec<&str> = cfg.providers.openai_compat_extra
+                .iter().map(|c| c.name.as_str()).collect();
+            if !BUILTIN_PROVIDER_TYPES.contains(&pp)
+                && !extra_names.iter().any(|n| *n == pp)
+            {
+                return Err(MiraError::ConfigError(format!(
+                    "Config file '{}': primary_provider '{}' is not valid. Use a built-in \
+                     provider type {:?} or the name of a configured \
+                     providers.openai_compat_extra instance {:?}.",
+                    path.display(), pp, BUILTIN_PROVIDER_TYPES, extra_names
+                )));
+            }
+        }
+
         info!("Config loaded successfully from {:?}", path);
         Ok(cfg)
     }
@@ -5818,6 +5852,36 @@ mod tests {
     }
 
     #[test]
+    fn unknown_primary_provider_is_rejected_at_load() {
+        // Not a built-in type and not a configured openai_compat_extra name →
+        // load must fail fast (rather than silently falling back to LM Studio).
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("mira_config.json");
+        std::fs::write(&path,
+            r#"{"config_version":"1","primary_provider":"no-such-provider"}"#).unwrap();
+        let err = MiraConfig::from_file(&path).unwrap_err();
+        assert!(format!("{err}").contains("primary_provider"),
+            "expected a primary_provider error, got: {err}");
+    }
+
+    #[test]
+    fn named_instance_as_primary_provider_loads() {
+        // A primary_provider that names a configured openai_compat_extra instance
+        // is accepted (same resolution voice.provider already uses).
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("mira_config.json");
+        std::fs::write(&path, r#"{
+            "config_version":"1",
+            "primary_provider":"my-router",
+            "providers":{"openai_compat_extra":[
+                {"name":"my-router","base_url":"http://127.0.0.1:1234/v1","default_model":"m"}
+            ]}
+        }"#).unwrap();
+        let cfg = MiraConfig::from_file(&path).unwrap();
+        assert_eq!(cfg.primary_provider, "my-router");
+    }
+
+    #[test]
     fn save_and_reload_roundtrip() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("mira_config.json");
@@ -5924,7 +5988,11 @@ mod tests {
     fn schema_violation_returns_error() {
         let dir = TempDir::new().unwrap();
         let p = dir.path().join("bad.json");
-        std::fs::write(&p, r#"{"config_version":"1","primary_provider":"bad-provider"}"#).unwrap();
+        // A genuine JSON-schema violation: an unknown top-level key under
+        // additionalProperties:false. (primary_provider is no longer enum-
+        // restricted — its value is checked by a separate load-time semantic
+        // test, `unknown_primary_provider_is_rejected_at_load`.)
+        std::fs::write(&p, r#"{"config_version":"1","primary_provider":"lmstudio","not_a_real_key":true}"#).unwrap();
         let err = MiraConfig::from_file(&p).unwrap_err();
         assert!(err.to_string().contains("schema validation"));
     }

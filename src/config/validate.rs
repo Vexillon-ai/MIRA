@@ -76,11 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn invalid_primary_provider_fails() {
+    fn primary_provider_is_free_string_at_schema_level() {
+        // The schema no longer `enum`-restricts primary_provider — it can be a
+        // built-in type OR the name of a configured openai_compat_extra instance
+        // (a dynamic set). Whether the value actually resolves is checked at
+        // load time (see MiraConfig::load's semantic validation), not here.
         let mut v = minimal_valid();
-        v["primary_provider"] = json!("unknown-provider");
-        let errs = validate_config_json(&v).unwrap_err();
-        assert!(errs.iter().any(|e| e.contains("primary_provider")));
+        v["primary_provider"] = json!("Soprano-qwen4-q3k");
+        assert!(validate_config_json(&v).is_ok());
     }
 
     #[test]

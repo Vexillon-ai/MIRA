@@ -256,6 +256,12 @@ impl MemorySystem {
                     HttpEmbeddingProvider::with_cache_size(url, emb.model.clone(), cache_size)
                         // G4: authenticate to a cloud embedding endpoint (OpenAI/OpenRouter).
                         .with_api_key(emb.api_key.clone())
+                        // Issue #18: honor the configured embedding dimension so the
+                        // vector store is sized for the model (BGE-M3=1024,
+                        // text-embedding-3-small=1536, nomic-embed-text=768, …).
+                        // Without this the HTTP path pinned 384 and silently stored
+                        // nothing for any non-384 model.
+                        .with_dimension(config.embedding_dim)
                 )
             }
         };

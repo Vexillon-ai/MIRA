@@ -203,7 +203,11 @@ impl HttpEmbeddingProvider {
                 .unwrap_or_default(),
             base_url,
             model,
-            dim: 384, // default; actual dim is determined by the first response
+            // Default matches the internal BGE-small (384). For any other HTTP
+            // model, the caller MUST set the real dimension via `with_dimension`
+            // (threaded from `memory.embedding_dim`) — it is NOT auto-detected
+            // from responses. `embed` validates each response against it.
+            dim: 384,
             api_key: None,
             cache: StdMutex::new(LruCache::new(cache_size)),
         }
@@ -213,6 +217,20 @@ impl HttpEmbeddingProvider {
     /// string is treated as no key (keeps a local/keyless provider unauthenticated).
     pub fn with_api_key(mut self, key: Option<String>) -> Self {
         self.api_key = key.filter(|k| !k.trim().is_empty());
+        self
+    }
+
+    /// Set the embedding dimension to match the configured model, so the vector
+    /// store is sized correctly (BGE-M3 = 1024, text-embedding-3-small = 1536,
+    /// nomic-embed-text = 768, …). Mirrors [`with_api_key`]. Threaded from
+    /// `memory.embedding_dim`; must equal the length the endpoint actually
+    /// returns or [`embed`](EmbeddingProvider::embed) errors. A zero/absent dim
+    /// leaves the 384 default (Issue #18: previously the HTTP path ignored the
+    /// configured dim entirely and every insert failed for non-384 models).
+    pub fn with_dimension(mut self, dim: usize) -> Self {
+        if dim > 0 {
+            self.dim = dim;
+        }
         self
     }
 
@@ -265,6 +283,18 @@ impl EmbeddingProvider for HttpEmbeddingProvider {
 
         let embedding = resp.data.into_iter().next()
             .ok_or_else(|| "No embeddings in response".to_string())?.embedding;
+
+        // Issue #18: surface a configuration mismatch with a clear, actionable
+        // error instead of silently erroring every vector-store insert (and
+        // returning empty on every search) deep in the pipeline.
+        if embedding.len() != self.dim {
+            return Err(format!(
+                "Embedding dimension mismatch: endpoint model '{}' returned {} dimensions \
+                 but memory.embedding_dim is {}. Set memory.embedding_dim = {} (or choose a \
+                 {}-dimension model) and restart.",
+                self.model, embedding.len(), self.dim, embedding.len(), self.dim
+            ));
+        }
 
         debug!("Generated embedding dim={} for {} chars", embedding.len(), text.len());
         self.cache.lock().unwrap().put(text.to_string(), embedding.clone());
@@ -432,6 +462,41 @@ mod tests {
         let a: Vec<f32> = vec![];
         let b: Vec<f32> = vec![];
         assert_eq!(cosine_similarity(&a, &b), 0.0);
+    }
+
+    #[test]
+    fn http_provider_dimension_defaults_384_and_is_configurable() {
+        // Issue #18: the HTTP provider must honor a configured dimension so the
+        // vector store is sized for non-384 models, not pinned at 384 forever.
+        let default = HttpEmbeddingProvider::new("http://x/v1".into(), "m".into());
+        assert_eq!(default.dimension(), 384, "default stays 384 (BGE-small)");
+
+        let bge_m3 = HttpEmbeddingProvider::new("http://x/v1".into(), "bge-m3".into())
+            .with_dimension(1024);
+        assert_eq!(bge_m3.dimension(), 1024, "with_dimension overrides the default");
+
+        // A zero dim is ignored (keeps the 384 default rather than a 0-dim store).
+        let zero = HttpEmbeddingProvider::new("http://x/v1".into(), "m".into())
+            .with_dimension(0);
+        assert_eq!(zero.dimension(), 384);
+
+        // SemanticMemorySystem sizes its vector store from the provider's dim,
+        // so a 1024-dim provider accepts 1024-dim vectors and rejects 384-dim.
+        let mut sys = SemanticMemorySystem::new(
+            Box::new(HttpEmbeddingProvider::new("http://x/v1".into(), "bge-m3".into())
+                .with_dimension(1024)),
+            0.5,
+        );
+        let ok = SemanticMemory {
+            id: 1, content: "x".into(), category: "fact".into(),
+            tags: vec![], embedding: vec![0.0; 1024], source: None,
+        };
+        let bad = SemanticMemory {
+            id: 2, content: "y".into(), category: "fact".into(),
+            tags: vec![], embedding: vec![0.0; 384], source: None,
+        };
+        assert!(sys.vector_store.add(1, ok).is_ok());
+        assert!(sys.vector_store.add(2, bad).is_err());
     }
 
     #[test]
