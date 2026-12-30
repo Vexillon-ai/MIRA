@@ -508,6 +508,10 @@ impl LocalAuthService {
         )
     }
 
+    pub fn set_living_avatar_prefs(&self, id: &str, prefs_json: Option<&str>) -> Result<User, MiraError> {
+        self.db.set_living_avatar_prefs(id, prefs_json)
+    }
+
     pub fn set_avatar(&self, id: &str, avatar: Option<&str>) -> Result<User, MiraError> {
         self.db.set_avatar(id, avatar)
     }

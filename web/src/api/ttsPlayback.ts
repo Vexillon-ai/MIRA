@@ -33,12 +33,23 @@ export interface PlayHandle {
   stop: () => void
 }
 
+/** Optional observers for the Living Avatar binding (slice 6). Both are no-ops
+ *  for every normal caller. */
+export interface PlayObservers {
+  /** The decoded buffer, just before playback — used to derive envelope PCM. */
+  onDecoded?: (buf: AudioBuffer) => void
+  /** Fires at the instant `src.start(0)` ran — the clock point for `play`.
+   *  `outputLatency` is the context's audible-output latency in seconds. */
+  onStart?: (info: { outputLatency: number }) => void
+}
+
 /**
  * Decode `blob` and play it once with the given linear gain. `gain` of 1.0
  * is unaltered; values above 1.0 amplify (clipping if the source is already
- * near full-scale).
+ * near full-scale). `obs` lets the avatar binding observe the decoded buffer
+ * and the exact playback-start instant without changing playback behaviour.
  */
-export async function playBlobWithGain(blob: Blob, gain: number): Promise<PlayHandle> {
+export async function playBlobWithGain(blob: Blob, gain: number, obs?: PlayObservers): Promise<PlayHandle> {
   const ctx = getCtx()
   if (ctx.state === 'suspended') {
     try { await ctx.resume() } catch { /* autoplay block — caller can retry */ }
@@ -48,6 +59,7 @@ export async function playBlobWithGain(blob: Blob, gain: number): Promise<PlayHa
   // a fresh slice. Cheap — TTS clips are small.
   const raw = await blob.arrayBuffer()
   const audioBuf = await ctx.decodeAudioData(raw.slice(0))
+  try { obs?.onDecoded?.(audioBuf) } catch { /* avatar binding must never break playback */ }
 
   const src  = ctx.createBufferSource()
   src.buffer = audioBuf
@@ -64,6 +76,7 @@ export async function playBlobWithGain(blob: Blob, gain: number): Promise<PlayHa
 
   src.onended = () => { if (!stopped) { stopped = true; resolveDone() } }
   src.start(0)
+  try { obs?.onStart?.({ outputLatency: ctx.outputLatency || 0 }) } catch { /* never break playback */ }
 
   return {
     done,

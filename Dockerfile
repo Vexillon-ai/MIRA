@@ -59,6 +59,11 @@ COPY mira-docs/ ./mira-docs/
 COPY bundled-skills/ ./bundled-skills/
 COPY deps/ ./deps/
 COPY verification/release-pubkey.minisign ./verification/release-pubkey.minisign
+# Living Avatar integrity lockfiles — embedded via include_str! in
+# src/living_avatar/pack.rs. They carry only pinned SHA-256 hashes + the public
+# signing key (no avatar bytes), so they ship; the avatar assets themselves are
+# git-ignored and fetched at runtime. Required here or the lib fails to compile.
+COPY web/living-avatar.lock.json web/living-avatar-samples.lock.json ./web/
 RUN cargo build --release --locked --bin mira
 
 # ── 3. Runtime image ──────────────────────────────────────────────────────

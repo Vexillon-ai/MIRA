@@ -1,0 +1,46 @@
+{
+  "_comment": "Integrity pin for the vendored Living Avatar release. The avatar package is proprietary (All rights reserved) and MUST NOT be committed to MIRA's public AGPL repo; the vendored bytes under web/public/living-avatar/<version>/ are git-ignored and produced by `npm run vendor:living-avatar`, which verifies every file against this lockfile AND the release's own ed25519 signature before copying. The build fails if any hash differs or the signing key does not match.",
+  "name": "living-avatar",
+  "version": "1.1.0",
+  "algorithm": "sha256",
+  "signature": "ed25519",
+  "signingKeySpkiB64": "MCowBQYDK2VwAyEA4ZrNygRboZkhcN4fJktxZ0U5YQDgSR15NNpA+y/5AXQ=",
+  "destDir": "web/public/living-avatar/1.1.0",
+  "files": [
+    {
+      "file": "LICENSE",
+      "sha256": "22573dbfac347f12916173ad2ec4edaec2b02d66e4d0e6abccc7ff7efbeac7d9",
+      "bytes": 2747
+    },
+    {
+      "file": "NOTICE",
+      "sha256": "9991fe1b9ee0436c3e8b0ff4e6dc83350fb90f2386b85d88031907d33d69c6f6",
+      "bytes": 542
+    },
+    {
+      "file": "SBOM.json",
+      "sha256": "61e471c958625af4a2f0f53b5d1a100e5d2dfd7dabce3e57e7519a2c523d8c8d",
+      "bytes": 440
+    },
+    {
+      "file": "character/manifest.json",
+      "sha256": "23be9c94714254171f13bff38c69baf6842a0002deda7d4d6716bf842467bcf7",
+      "bytes": 2183
+    },
+    {
+      "file": "character/mira-head-r43a-morphs.glb",
+      "sha256": "6755d1b99eff46106f90873fc0882642920ffa675ba8a4c5e8ae55a4742875cf",
+      "bytes": 11102804
+    },
+    {
+      "file": "character/svg-manifest.json",
+      "sha256": "454a4d6c3ff40c15e169a1deaa6c707571597289fe2fa12f0bdcc5f75c7d00e4",
+      "bytes": 2293
+    },
+    {
+      "file": "host-sdk.mjs",
+      "sha256": "78dc3c3188aa937d0a4dbf07e31529a9b2572f170b04bba9a4c6cd9b621706f0",
+      "bytes": 23578
+    }
+  ]
+}

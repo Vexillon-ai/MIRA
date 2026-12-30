@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Save, Check, Palette, Cpu, Bot, Radio, Database, Server, Code2, Upload, Trash2, Wrench, RotateCcw, Loader2, Calendar as CalendarIcon, RefreshCw, Shield, ShieldAlert, Volume2, ChevronDown, Image as ImageIcon, BookText, Lock, Boxes } from 'lucide-react'
+import { Save, Check, Palette, Cpu, Bot, Radio, Database, Server, Code2, Upload, Trash2, Wrench, RotateCcw, Loader2, Calendar as CalendarIcon, RefreshCw, Shield, ShieldAlert, Volume2, ChevronDown, Image as ImageIcon, BookText, Lock, Boxes, Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { api } from '@/api/client'
 import UpdatesCard from '@/components/UpdatesCard'
@@ -390,6 +390,36 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className={styles.sectionTitle}>{title}</h3>
       <div className={styles.sectionBody}>{children}</div>
     </div>
+  )
+}
+
+/** Admin button: download + verify the Living Avatar asset pack into the data
+ *  dir (POST /api/admin/living-avatar/vendor). Lets a running instance obtain
+ *  the (non-AGPL, never-embedded) avatar without a rebuild or CLI access. */
+function VendorAvatarButton() {
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      const { data } = await api.post<{
+        ok: boolean; mira_present: boolean; sample_files: number; characters: number
+      }>('/api/admin/living-avatar/vendor', {})
+      toast.success(
+        `Avatar assets installed — ${data.characters} character(s)` +
+        (data.mira_present ? ' (incl. MIRA head)' : ' (public samples)'),
+      )
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: string }; message?: string }
+      toast.error(`Fetch failed: ${err?.response?.data || err?.message || 'unknown error'}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button type="button" className={styles.button} onClick={run} disabled={busy}>
+      {busy ? <Loader2 size={14} className={styles.spin} /> : <Download size={14} />}
+      {busy ? 'Fetching…' : 'Fetch avatar assets'}
+    </button>
   )
 }
 
@@ -4940,6 +4970,31 @@ function VoiceTab({
 
   return (
     <div className={styles.tabBody}>
+      <Section title="Living avatar">
+        <p className={styles.sectionDesc}>
+          Show an optional animated avatar in the web voice/chat view that reacts and
+          lip-syncs while MIRA speaks. This is the instance switch; each user still opts
+          in under <strong>My Preferences</strong>. The avatar runs in a locked-down
+          sandbox and receives only timing + expression cues. Off = the feature is fully
+          inert for everyone (no iframe, no prompt change).
+        </p>
+        <Field
+          label="Enable the living avatar"
+          desc="Master switch. When off, the avatar is unavailable regardless of per-user preferences."
+        >
+          <Toggle
+            value={bool('living_avatar.enabled', false)}
+            onChange={(v) => set('living_avatar.enabled', v)}
+          />
+        </Field>
+        <Field
+          label="Avatar assets"
+          desc="The avatar characters are not bundled (separate licence). Fetch + verify them from the signed public release into this instance's data dir. Needed once before the avatar can show; safe to re-run."
+        >
+          <VendorAvatarButton />
+        </Field>
+      </Section>
+
       <Section title="Status">
         <p className={styles.sectionDesc}>
           The voice (text-to-speech) pipeline powers the speaker button on

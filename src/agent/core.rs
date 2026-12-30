@@ -162,6 +162,13 @@ pub struct TurnContext {
     // the turn's provider entry (e.g. the voice router's 11264). Overrides the
     // instance default for history fitting + the RAG cap. `None` → the default.
     pub context_tokens_override: Option<usize>,
+    // Living Avatar — when true, this turn drives
+    // the avatar, so the reply prompt gains the inline expression-tag instruction
+    // (conversation-constant, rides the cacheable prefix). Set by the chat
+    // handler only for a web-voice turn when the instance gate is on and the
+    // client signals the avatar is active. `false` (default, and every non-web
+    // path) ⇒ no prompt change (zero hooks when off).
+    pub living_avatar: bool,
 }
 
 /// How a `run_turn` attempt ended. A normal turn is always
@@ -1585,6 +1592,19 @@ impl AgentCore {
             effective_system
         } else {
             format!("{effective_system}{voice_style}")
+        };
+
+        // Living Avatar (feature-gated, web-voice only): when the avatar drives
+        // this turn, ask the model to annotate its reply with inline expression
+        // cues so the avatar can react. Like the voice style this
+        // is conversation-constant, so it rides the cacheable system prefix. The
+        // cues are stripped before TTS (client-side, with a Rust safety strip in
+        // `crate::living_avatar::strip_avatar_tags`) so they are never spoken.
+        // OFF ⇒ not added at all (zero prompt change when off).
+        let effective_system = if context.living_avatar {
+            format!("{effective_system}{}", crate::living_avatar::TAG_PROMPT_INSTRUCTION)
+        } else {
+            effective_system
         };
 
         // Skill self-authoring: when enabled, tell MIRA it can save a

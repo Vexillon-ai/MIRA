@@ -654,6 +654,11 @@ pub fn build_router(
                    delete(crate::server::handlers::signup::revoke_invite))
             .route("/api/admin/users/pending",
                    get(crate::server::handlers::signup::list_pending))
+            // Admin: fetch + verify the Living Avatar asset pack into the data
+            // dir (same op as `mira vendor-avatar`). Non-AGPL bytes stay in the
+            // data dir, never embedded.
+            .route("/api/admin/living-avatar/vendor",
+                   post(crate::server::handlers::living_avatar::vendor_pack))
             .route("/api/users/{id}/approve",
                    post(crate::server::handlers::signup::approve_user))
             .route("/api/users/{id}/revoke-sessions",
@@ -1556,6 +1561,19 @@ pub fn build_router(
                     crate::server::web_apps::app_main_router(Arc::clone(store)),
                 );
             }
+        }
+
+        // Living Avatar pack — served from the writable data dir, NEVER embedded,
+        // so the non-AGPL avatar bytes never ship inside the (AGPL) binary.
+        // Populated on demand by `mira vendor-avatar`. `nest_service` is more
+        // specific than the SPA's catch-all fallback, so `/living-avatar/*`
+        // resolves here; an un-vendored dir simply 404s, and ServeDir reads the
+        // directory live so vendoring later needs no restart. Mounted only when
+        // the instance gate is on (feature off = no mount, no hooks).
+        if config.living_avatar.enabled {
+            let la_base = crate::living_avatar::pack::pack_base(config);
+            let _ = std::fs::create_dir_all(&la_base);
+            router = router.nest_service("/living-avatar", ServeDir::new(&la_base));
         }
 
         let spa_route = spa_router();

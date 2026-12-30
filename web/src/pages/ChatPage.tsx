@@ -17,6 +17,10 @@ import { ttsApi } from '@/api/tts'
 import { openTtsStream, codecToMime, type TtsChunk } from '@/api/ttsStream'
 import { playBlobWithGain, resolveWebBackend, volumeForBackend, type PlayHandle } from '@/api/ttsPlayback'
 import { api } from '@/api/client'
+import LivingAvatarPanel from '@/living-avatar/LivingAvatarPanel'
+import { avatarBus, wallClockNow, type AvatarCue } from '@/living-avatar/avatarBus'
+import { parseAvatarTags } from '@/living-avatar/tagParse'
+import { audioBufferToPcm16Mono } from '@/living-avatar/pcm'
 import { useVoiceStore } from '@/store/voiceStore'
 import miraLogo from '@/assets/mira-logo.svg'
 import AgentAvatar from '@/components/AgentAvatar'
@@ -384,7 +388,24 @@ export default function ChatPage() {
   )
   const contextTokens = lastTurnCost?.prompt_tokens ?? 0
 
+  // Living Avatar: the right-hand panel renders
+  // only when the instance gate is on AND this user opted in. Off ⇒ not
+  // rendered at all, so no avatar code is imported.
+  const currentUser = useAuthStore((s) => s.user)
+  const { data: instanceCfg } = useQuery<{ living_avatar?: { enabled?: boolean; host_page_url?: string } }>({
+    queryKey: ['config'],
+    queryFn:  () => api.get('/api/config').then((r) => r.data),
+    staleTime: 30_000,
+  })
+  const avatarPrefs   = currentUser?.living_avatar_prefs
+  const avatarActive  = !!instanceCfg?.living_avatar?.enabled && !!avatarPrefs?.enabled
+  const avatarHostUrl = instanceCfg?.living_avatar?.host_page_url ?? '/living-avatar/1.1.0/host-3d.html'
+  const avatarCaptions: 'off' | 'on' = avatarPrefs?.captions === 'on' ? 'on' : 'off'
+  const avatarCharacter = avatarPrefs?.character || 'mira'
+  const avatarEdge = avatarPrefs?.edge || 'none'
+
   return (
+    <div className={styles.pageRow}>
     <div className={styles.page}>
       {isOnboarding && (
         <OnboardingProgressStrip onSendSkipMessage={(text) => handleSend(text)} />
@@ -587,6 +608,10 @@ export default function ChatPage() {
           <kbd>Enter</kbd> send · <kbd>Shift+Enter</kbd> new line · <kbd>Esc</kbd> stop
         </p>
       </div>
+    </div>
+      {avatarActive && (
+        <LivingAvatarPanel hostPageUrl={avatarHostUrl} captions={avatarCaptions} character={avatarCharacter} edge={avatarEdge} />
+      )}
     </div>
   )
 }
@@ -1116,6 +1141,11 @@ function useTtsPlayback(text: string) {
   const abortRef          = useRef<(() => void) | null>(null)
   const doneRef           = useRef<boolean>(false)
   const stoppedRef        = useRef<boolean>(false)
+  // Living Avatar binding (slice 6) — captured per start() so a mid-utterance
+  // toggle can't half-apply. `on` is latched for the whole utterance.
+  const avatarOnRef       = useRef<boolean>(false)
+  const avatarSeqRef      = useRef<number>(0)
+  const avatarCuesRef     = useRef<AvatarCue[]>([])
 
   const teardown = () => {
     abortRef.current?.()
@@ -1143,13 +1173,36 @@ function useTtsPlayback(text: string) {
       if (doneRef.current) {
         playingRef.current = null
         setState('idle')
+        if (avatarOnRef.current) avatarBus.setState('idle')
       }
       return
     }
     busyRef.current = true
     void (async () => {
       try {
-        const handle = await playBlobWithGain(blob, gain)
+        // Living Avatar: for each sentence, hand the avatar the audio bytes
+        // (envelope tier) at decode and fire `play` on the wall clock at the
+        // instant playback starts. No-op when the avatar is off.
+        const on = avatarOnRef.current
+        const seq = on ? avatarSeqRef.current++ : 0
+        const backend = on ? resolveWebBackend(cfg) : ''
+        const obs = on ? {
+          onDecoded: (buf: AudioBuffer) => {
+            try {
+              const { bytes, mime } = audioBufferToPcm16Mono(buf)
+              avatarBus.segment(
+                { seq, tts: { engine: backend }, timing: { tier: 'envelope', provider: backend, certified: false } },
+                { bytes, mime },
+              )
+            } catch { /* avatar is best-effort; never break playback */ }
+          },
+          onStart: ({ outputLatency }: { outputLatency: number }) => {
+            avatarBus.play(seq, wallClockNow(), outputLatency)
+            // Fire the reply's parsed cues once, at the start of the utterance.
+            if (seq === 0) for (const cue of avatarCuesRef.current) avatarBus.intent(0, 0, cue)
+          },
+        } : undefined
+        const handle = await playBlobWithGain(blob, gain, obs)
         if (stoppedRef.current) { handle.stop(); busyRef.current = false; return }
         playingRef.current = handle
         await handle.done
@@ -1170,17 +1223,32 @@ function useTtsPlayback(text: string) {
     stoppedRef.current = true
     teardown()
     setState('idle')
+    // Barge-in / manual stop: flush the avatar and return it to rest.
+    if (avatarOnRef.current) { avatarBus.clear(); avatarBus.setState('idle') }
   }
 
   const start = () => {
     stoppedRef.current = false
     setState('loading')
     const gain = gainForThisStart()
+    // Living Avatar: strip inline tags client-side (so a tag is never spoken),
+    // keep the cues for the avatar, and send the CLEAN text to TTS. No-op off.
+    const on = avatarBus.active
+    avatarOnRef.current  = on
+    avatarSeqRef.current = 0
+    avatarCuesRef.current = []
+    let ttsText = text
+    if (on) {
+      const parsed = parseAvatarTags(text)
+      ttsText = parsed.clean
+      avatarCuesRef.current = parsed.cues
+      avatarBus.setState('speaking')
+    }
     let firstChunkSeen = false
     let streamErrored  = false
 
     abortRef.current = openTtsStream(
-      { text, channel: 'web', voice: voiceId ?? undefined, speed },
+      { text: ttsText, channel: 'web', voice: voiceId ?? undefined, speed },
       {
         onChunk: (chunk: TtsChunk) => {
           if (stoppedRef.current) return
@@ -1199,7 +1267,7 @@ function useTtsPlayback(text: string) {
           if (stoppedRef.current) return
           streamErrored = true
           try {
-            const blob = await ttsApi.speak({ text, channel: 'web', voice: voiceId ?? undefined, speed })
+            const blob = await ttsApi.speak({ text: ttsText, channel: 'web', voice: voiceId ?? undefined, speed })
             if (stoppedRef.current) return
             queueRef.current = [blob]
             doneRef.current  = true

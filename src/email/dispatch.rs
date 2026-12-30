@@ -189,6 +189,8 @@ pub async fn dispatch_inbound(
         restart_slot:      None,
         restart_notify:    None,
         context_tokens_override: None,
+        // Email is not the web-voice path — no avatar.
+        living_avatar:     false,
     };
 
     // ── Run the agent ──────────────────────────────────────────────

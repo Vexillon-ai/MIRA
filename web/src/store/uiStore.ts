@@ -8,6 +8,28 @@ interface UiState {
   setSidebarCollapsed: (v: boolean) => void
   toggleSidebar: () => void
 
+  /// Living Avatar right-hand section (only rendered when the feature is on +
+  /// the user opted in). Collapsed hides the panel but does NOT unmount the
+  /// avatar unless the feature is off. Persisted per-browser.
+  avatarSectionCollapsed: boolean
+  setAvatarSectionCollapsed: (v: boolean) => void
+  toggleAvatarSection: () => void
+
+  /// Whether the avatar iframe is blown up into the large overlay box. The
+  /// SAME iframe is kept mounted (CSS only) — never reparented — so the SDK's
+  /// private MessageChannel survives.
+  avatarEnlarged: boolean
+  setAvatarEnlarged: (v: boolean) => void
+  toggleAvatarEnlarged: () => void
+
+  /// Whether the avatar CARD is rolled up inside the still-present right column
+  /// (the X button). Independent of `avatarSectionCollapsed` (the edge tab that
+  /// collapses the whole column to a rail). Like enlarge/collapse, the iframe is
+  /// only hidden via CSS — never unmounted — so the avatar survives a roll-up.
+  avatarRolledUp: boolean
+  setAvatarRolledUp: (v: boolean) => void
+  toggleAvatarRolledUp: () => void
+
   /// Unix ms when the user clicked "Maybe later" on the onboarding welcome
   /// modal. Checked against a 7-day cooldown before re-showing.
   onboardingDismissedAt: number | null
@@ -42,6 +64,18 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+
+      avatarSectionCollapsed: false,
+      setAvatarSectionCollapsed: (v) => set({ avatarSectionCollapsed: v }),
+      toggleAvatarSection: () => set((s) => ({ avatarSectionCollapsed: !s.avatarSectionCollapsed })),
+
+      avatarEnlarged: false,
+      setAvatarEnlarged: (v) => set({ avatarEnlarged: v }),
+      toggleAvatarEnlarged: () => set((s) => ({ avatarEnlarged: !s.avatarEnlarged })),
+
+      avatarRolledUp: false,
+      setAvatarRolledUp: (v) => set({ avatarRolledUp: v }),
+      toggleAvatarRolledUp: () => set((s) => ({ avatarRolledUp: !s.avatarRolledUp })),
 
       onboardingDismissedAt: null,
       setOnboardingDismissedAt: (v) => set({ onboardingDismissedAt: v }),

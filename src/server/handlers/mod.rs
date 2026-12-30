@@ -28,6 +28,7 @@ pub mod health;
 pub mod guardian;
 pub mod health_dashboard;
 pub mod email;
+pub mod living_avatar;
 pub mod logs;
 pub mod mcp;
 pub mod memory;

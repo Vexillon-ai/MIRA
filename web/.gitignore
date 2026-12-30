@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Vendored Living Avatar release — proprietary ("All rights reserved"); MUST NOT
+# be committed to this public AGPL repo. Reproduced by `npm run vendor:living-avatar`
+# from the pinned, signed release (verified against web/living-avatar.lock.json).
+public/living-avatar/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

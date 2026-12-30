@@ -418,6 +418,19 @@ pub enum Command {
     },
     // Remove the Guardian liveness sentinel's supervised unit.
     GuardianUninstall,
+    // Vendor the Living Avatar asset pack into the data dir. Downloads + verifies
+    // the PUBLIC pack (sample characters + host + SDK) from the signed GitHub
+    // release against the committed lockfile hashes, and optionally stages the
+    // proprietary MIRA head from a local release dir. Writes to
+    // `<data_dir>/living-avatar/<version>/`, where the server serves it from — so
+    // a prebuilt binary install can obtain the avatar without rebuilding. Honours
+    // the global `--config` / `--data-dir`.
+    VendorAvatar {
+        // Local release dir holding the proprietary MIRA head (never downloaded).
+        // Omit to vendor the public sample pack only.
+        #[arg(long, value_name = "PATH")]
+        mira_release_dir: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -964,6 +977,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     }
+    if let Some(Command::VendorAvatar { mira_release_dir }) = args.command.as_ref() {
+        match vendor_avatar_cli(args.config.clone(), mira_release_dir.clone()) {
+            Ok(())  => std::process::exit(0),
+            Err(e)  => {
+                eprintln!("mira vendor-avatar: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
@@ -1277,6 +1299,7 @@ async fn async_main() -> Result<(), Box<dyn Error>> {
             Command::Install { .. }
             | Command::Setup { .. }
             | Command::ResetAdminPassword { .. }
+            | Command::VendorAvatar { .. }
             | Command::Uninstall
             | Command::Start | Command::Stop | Command::Restart | Command::Status
             | Command::Upgrade { .. }
@@ -1414,6 +1437,37 @@ fn load_token(src: &tui::mode::TokenSource) -> Result<String, Box<dyn Error>> {
                 })
         }
     }
+}
+
+// `mira vendor-avatar [--mira-release-dir <path>]` — populate the Living Avatar
+// asset pack into the data dir. Synchronous (no tokio runtime): downloads +
+// verifies the public pack from the signed GitHub release against the committed
+// lockfile hashes and installs it under `<data_dir>/living-avatar/<version>/`,
+// where the running server serves it from. Lets a prebuilt binary install obtain
+// the avatar without rebuilding — the non-AGPL bytes never ship inside the
+// binary. The proprietary MIRA head is staged only when its local release dir is
+// supplied. See src/living_avatar/pack.rs.
+fn vendor_avatar_cli(
+    config_override: Option<std::path::PathBuf>,
+    mira_release_dir: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    let cfg = MiraConfig::load(config_override).map_err(|e| format!("config load: {e}"))?;
+    let opts = mira::living_avatar::pack::VendorOptions { mira_release_dir };
+    let report = mira::living_avatar::pack::vendor(&cfg, &opts)?;
+    println!(
+        "mira vendor-avatar: OK — {} sample file(s), {} character(s){} installed to {}",
+        report.sample_files,
+        report.characters,
+        if report.mira_present { " (incl. MIRA head)" } else { " (public samples only)" },
+        report.dest.display(),
+    );
+    if !report.mira_present {
+        println!(
+            "  note: MIRA's branded head was not included — pass \
+             --mira-release-dir <path> to add it."
+        );
+    }
+    Ok(())
 }
 
 // `mira reset-admin-password [--user <name>]` — local password recovery.

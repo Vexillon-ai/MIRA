@@ -624,7 +624,7 @@
           "minimum": 0
         },
         "display_name": {
-          "description": "Human-readable label for this instance (e.g. 'Tarek's MIRA'), shown by the mobile app and returned in the device-pairing payload and /api/status. Null falls back to the hostname.",
+          "description": "Human-readable label for this instance (e.g. 'Home MIRA'), shown by the mobile app and returned in the device-pairing payload and /api/status. Null falls back to the hostname.",
           "type": [
             "string",
             "null"
@@ -3268,6 +3268,21 @@
               "index_url"
             ]
           }
+        }
+      }
+    },
+    "living_avatar": {
+      "description": "Living Avatar — an optional animated face shown in the web voice/chat view, rendered in a locked-down sandboxed cross-origin iframe. This is the instance gate: the feature activates only when enabled is true AND a user opts in via their per-user preferences. Off by default (zero hooks when disabled).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Instance kill-switch for the Living Avatar feature. false (default) = fully off for everyone, with zero hooks, regardless of per-user preferences.",
+          "type": "boolean"
+        },
+        "host_page_url": {
+          "description": "URL of the pinned, hash-verified avatar host page loaded into the sandboxed iframe. A same-origin static path by default (the sandbox gives the frame an opaque origin regardless, so it still cannot reach MIRA's data); an admin may point it at a dedicated origin.",
+          "type": "string"
         }
       }
     }

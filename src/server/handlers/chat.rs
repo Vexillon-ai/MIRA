@@ -68,6 +68,12 @@ pub struct ChatRequest {
     // Start this turn speculatively, holding tool execution + persistence until
     // an explicit commit (item 6). Absent/false → a normal committed turn.
     pub speculative: Option<bool>,
+    // Living Avatar — the web voice view sets this
+    // true when the avatar is active for the session, so the reply gains the
+    // inline expression-tag instruction. Guarded server-side by the instance
+    // gate (`living_avatar.enabled`) and the voice channel; absent/false → no
+    // prompt change.
+    pub living_avatar: Option<bool>,
 }
 
 // Payload for the SSE `done` event. `model`/`provider` echo what the server
@@ -448,6 +454,13 @@ pub async fn chat_handler(
     // Unknown values surface as `warning` events from the turn, never errors.
     turn_ctx.spoken_style = req.style.clone();
     turn_ctx.reply_language = req.reply_language.clone();
+    // Living Avatar: drive the inline-tag prompt only for a web-voice turn when
+    // the client signals the avatar is active AND the instance gate is on. The
+    // gate is the server-side guard (a client can't force it on if the admin
+    // disabled the feature). Off ⇒ no prompt change.
+    turn_ctx.living_avatar = req.living_avatar.unwrap_or(false)
+        && config.living_avatar.enabled
+        && turn_channel == "voice";
     // Per-turn timing events (always on for voice; core ORs
     // the channel in, so this only needs to carry the explicit debug opt-in).
     turn_ctx.debug_timings = req.debug_timings.unwrap_or(false);
@@ -1318,6 +1331,8 @@ fn build_onboarding_turn_context(
         restart_slot:             None,
         restart_notify:           None,
         context_tokens_override:  None,
+        // Onboarding is text-only; no avatar.
+        living_avatar:            false,
     }
 }
 

@@ -1,0 +1,98 @@
+{
+  "_comment": "Integrity pin for the PUBLIC Living Avatar release (github.com/Vexillon-ai/living-avatar v1.1.0): the sample characters AND the host page. These are Vexillon-licensed assets (LicenseRef-Vexillon-LivingAvatar, cleared) \u2014 NOT AGPL \u2014 so, like the MIRA pack, the vendored bytes under web/public/living-avatar/<version>/ are git-ignored and reproduced by `npm run vendor:living-avatar`, which verifies the release's ed25519 signature AND every file hash against this lockfile before copying. `stripPrefix` maps a signed manifest path (assets/..) to the vendored path; a per-file `dest` overrides it. The host comes from the PUBLIC release (not the internal MIRA pack) because only the public host's renderer honours each character's own `x-style` \u2014 the internal host-3d.html always drew MIRA's SVG face layer, making every sample look MIRA-morphed. 1.1.0's host adds the `definition:\"none\"` edge-treatment lever (no outline, rim glow or ground shadow) which the panel sets for MIRA-family heads. The SDK is byte-identical across releases, so it stays in the MIRA pack's lockfile.",
+  "name": "living-avatar-samples",
+  "version": "1.1.0",
+  "algorithm": "sha256",
+  "signature": "ed25519",
+  "signingKeySpkiB64": "MCowBQYDK2VwAyEA4ZrNygRboZkhcN4fJktxZ0U5YQDgSR15NNpA+y/5AXQ=",
+  "publicRepo": "Vexillon-ai/living-avatar",
+  "downloadAsset": "living-avatar-1.1.0.zip",
+  "manifestName": "release-manifest.json",
+  "sigName": "release-manifest.json.sig",
+  "pubName": "keys/release-signing.pub",
+  "stripPrefix": "assets/",
+  "destSubdir": "",
+  "files": [
+    {
+      "file": "assets/living-avatar-host-1.1.0.html",
+      "dest": "host-3d.html",
+      "sha256": "c22ba46c271f5b6ca7748294e8213512c84a523b38b101455e883207dd00bb69",
+      "bytes": 1025707
+    },
+    {
+      "file": "assets/characters/index.json",
+      "sha256": "d986eca69327ce76c3e244108c0bff563d1a1bd2e1d0a1b86321c5e7d6dc2970",
+      "bytes": 961
+    },
+    {
+      "file": "assets/characters/koda/koda-head.glb",
+      "sha256": "01cb6c87dc39d7412ee72816fbbfd8658da88a40fa1ba7ae31f71e98cde55ddb",
+      "bytes": 2571640
+    },
+    {
+      "file": "assets/characters/koda/manifest.json",
+      "sha256": "f90c779d445224e4d1d13952f0a2c480e43dc9c009e34f58c600b60773e41478",
+      "bytes": 5152
+    },
+    {
+      "file": "assets/characters/leo/leo-head.glb",
+      "sha256": "13dda44dae85c9b31da31c033ca039bfae005652307c21afc4c00224fefbb8f5",
+      "bytes": 2776280
+    },
+    {
+      "file": "assets/characters/leo/manifest.json",
+      "sha256": "1a97489941adc254144c46dda208c82e70f387f85b4de3091fb783cb4d2da209",
+      "bytes": 4706
+    },
+    {
+      "file": "assets/characters/lumi/lumi-head.glb",
+      "sha256": "cd071debae255e758eb76fe707ef7876563f014154290fa724330a1f77da82fc",
+      "bytes": 2489360
+    },
+    {
+      "file": "assets/characters/lumi/manifest.json",
+      "sha256": "b5edc849eabc757845cddf58a4fcf68b8da40cad7408d036c936d53a6300e4ff",
+      "bytes": 4979
+    },
+    {
+      "file": "assets/characters/miso/manifest.json",
+      "sha256": "054e8cc0ebf3845ae5c754a163d2c701ef663d2975da3abddcb76b918f9d360e",
+      "bytes": 4899
+    },
+    {
+      "file": "assets/characters/miso/miso-head.glb",
+      "sha256": "d2c8b1e2d3f067e5fa6b6e9bc530d92c77cc94661842effbc0110481754e6175",
+      "bytes": 2604820
+    },
+    {
+      "file": "assets/characters/nia/manifest.json",
+      "sha256": "2c355266fa13291c2a394a40fdc7633b22dd862f56614c6740b55cf5c1834a17",
+      "bytes": 4733
+    },
+    {
+      "file": "assets/characters/nia/nia-head.glb",
+      "sha256": "3dcd28895f1f3ab66353bef2a330258f80f4d7b80c8d271b82572bdce6564c72",
+      "bytes": 2781932
+    },
+    {
+      "file": "assets/characters/tobi/manifest.json",
+      "sha256": "573572c2f83ccf8444e5e64dd83e39f6c90ca9ffbe5fa30f67060be32c183c50",
+      "bytes": 5120
+    },
+    {
+      "file": "assets/characters/tobi/tobi-head.glb",
+      "sha256": "36785abefdd7cdb64c242282adbdfcc469942d20a29d32a8ef1c5eb8fb9976e9",
+      "bytes": 2803248
+    },
+    {
+      "file": "assets/characters/vex/manifest.json",
+      "sha256": "679144baab503cfe8d7d5319e8457fe281729c406529c652e0ccbfe127dbd778",
+      "bytes": 1298
+    },
+    {
+      "file": "assets/characters/vex/vex-head.glb",
+      "sha256": "d8afa67208f781c0d35dbf40dbdb04f6b87a1441c48441f56f12a85399f505a6",
+      "bytes": 2957092
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  flex: 0 0 280px;
+  height: 100%;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  padding: 0.5rem;
+  box-sizing: border-box;
+  transition: flex-basis 0.22s ease, width 0.22s ease;
+}
+
+/* Column collapsed to a slim rail by the edge tab. The stage card stays in the
+   DOM (hidden) so the avatar iframe is never unmounted — expanding is instant
+   and the SDK channel survives. */
+.panel.panelCollapsed {
+  flex: 0 0 44px;
+  width: 44px;
+  padding: 0;
+}
+.panel.panelCollapsed .stageWrap {
+  display: none;
+}
+
+/* Slim-rail label (vertical), also a click target to expand the column. */
+.rail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.railText {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.rail:hover .railText {
+  color: var(--text-primary);
+}
+
+/* Protruding roll out/in tab on the panel's inner (left) edge — mirrors the
+   left sidebar's collapse tab. */
+.collapseTab {
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 52px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  z-index: 11;
+  padding: 0;
+  box-shadow: -2px 0 6px rgba(0, 0, 0, 0.25);
+  transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+}
+.collapseTab:hover {
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  box-shadow: -3px 0 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Enlarged ("focus") mode: collapse the docked side column so the chat reflows
+   to full width behind the centred avatar. The stage card itself is fixed, so
+   it escapes this 0-width aside. */
+.panel.panelEnlarged {
+  flex-basis: 0;
+  width: 0;
+  padding: 0;
+  border-left: none;
+  overflow: visible;
+}
+
+.title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.iconBtn:hover {
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+/* The stage card: a control bar on top + the iframe area below it. */
+.stageWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-subtle);
+}
+
+.stageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  padding: 0.2rem 0.3rem 0.2rem 0.5rem;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* The iframe area, always the avatar's natural 3:4 portrait (no stretching). */
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+}
+
+/* The SDK appends the sandboxed iframe into `.stage`; make it fill. */
+.stage :global(iframe) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* Rolled up by the X button: the card collapses to just its control bar (the
+   column keeps its width). The iframe stays mounted (hidden) so unrolling is
+   instant and the avatar survives. */
+.stageWrap.rolledUp .stage,
+.stageWrap.rolledUp .overlayNote {
+  display: none;
+}
+
+/*
+ * Enlarge: the SAME card, centred and large. The stage is sized by HEIGHT with
+ * aspect-ratio locked, so the avatar keeps its proportions (the earlier bug was
+ * forcing an off-ratio width×height box). The control bar rides on the card, so
+ * it is never covered. The chat input underneath stays fully usable.
+ */
+.stageWrap.enlarged {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: auto;
+  max-width: 94vw;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.5);
+  border-color: var(--border);
+}
+
+.stageWrap.enlarged .stage {
+  width: auto;
+  height: min(74vh, 820px);
+  max-width: 94vw;
+  aspect-ratio: 3 / 4;
+}
+
+/* Focus vignette behind the enlarged card. Non-interactive so it never blocks
+   the chat input — you can keep typing/speaking to the avatar. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 28%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+.overlayNote {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--bg-overlay);
+  text-align: center;
+  padding: 0 1rem;
+}
+
+@media (max-width: 900px) {
+  .panel:not(.panelEnlarged) {
+    display: none;
+  }
+}

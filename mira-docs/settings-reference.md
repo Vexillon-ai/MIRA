@@ -145,7 +145,7 @@ _MIRA HTTP server settings (invoked with `--server` flag). Exposes an API for Te
 - **`server.auth_token`** (string) — Bearer token for API authentication. Callers must include 'Authorization: Bearer <token>' in every request. Set to null to disable authentication (not recommended for public-facing servers).
 - **`server.request_timeout_secs`** (integer) — Timeout (seconds) applied to the server's OUTBOUND HTTP client (the reqwest client the server builds). Note: this is not an inbound per-request/408 limit.
 - **`server.readiness_cache_ttl_secs`** (integer) — Short TTL (seconds) the `/readyz` readiness probe caches its provider-reachability verdict for. The verdict is refreshed out of band (serve-stale-while-revalidate), so however many load balancers probe in a tight loop, at most one provider round-trip is in flight per window and no probe blocks on the provider. 0 disables caching (every probe checks the provider inline). Default 30.
-- **`server.display_name`** (string) — Human-readable label for this instance (e.g. 'Tarek's MIRA'), shown by the mobile app and returned in the device-pairing payload and /api/status. Null falls back to the hostname.
+- **`server.display_name`** (string) — Human-readable label for this instance (e.g. 'Home MIRA'), shown by the mobile app and returned in the device-pairing payload and /api/status. Null falls back to the hostname.
 - **`server.public_base_url`** (string) — Canonical public base URL (scheme+host[+port]) the outside world — phones, pairing QR codes — should use to reach this instance. Null derives it from the incoming request. Set this when behind a reverse proxy.
 - **`server.remote_url`** (string) — Externally-reachable base URL for REMOTE access away from the LAN — e.g. a Tailscale MagicDNS name (https://mira.my-tailnet.ts.net) or a Cloudflare Tunnel / DDNS hostname. Distinct from public_base_url (the LAN/current address): this is the 'away' endpoint embedded as remote_url in the pairing QR so the mobile app can auto-select it when the LAN address is unreachable. Null falls back to Tailscale auto-detection, then omits the field. Must be an absolute http/https URL when set. Also settable via the MIRA_REMOTE_URL env var.
 - **`server.update_check`** (object) — Passive check against an upstream Releases API for a newer MIRA build, surfaced in Settings and as an admin banner. ON by default: it's a single lightweight request that only COMPARES versions — it never downloads or installs anything (upgrading is always an explicit action). Set enabled=false to stop MIRA contacting the release host entirely.
@@ -760,3 +760,10 @@ _Restricted Mode — a fail-closed capability-restriction profile for safely exp
 _Package distribution sources — admin-managed 'apt sources' for discovering and installing .mirapkg / .miraskill packages. Each source yields a signed index.json that MIRA fetches, verifies against the source's pinned key, and merges into the Plugins browse list._
 
 - **`packages.sources`** (array) — Discovery sources consulted on refresh. The first-party Vexillon source ships disabled until its package repo and signing key exist.
+
+## living_avatar
+
+_Living Avatar — an optional animated face shown in the web voice/chat view, rendered in a locked-down sandboxed cross-origin iframe. This is the instance gate: the feature activates only when enabled is true AND a user opts in via their per-user preferences. Off by default (zero hooks when disabled)._
+
+- **`living_avatar.enabled`** (boolean) — Instance kill-switch for the Living Avatar feature. false (default) = fully off for everyone, with zero hooks, regardless of per-user preferences.
+- **`living_avatar.host_page_url`** (string) — URL of the pinned, hash-verified avatar host page loaded into the sandboxed iframe. A same-origin static path by default (the sandbox gives the frame an opaque origin regardless, so it still cannot reach MIRA's data); an admin may point it at a dedicated origin.

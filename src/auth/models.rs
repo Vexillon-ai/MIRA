@@ -15,7 +15,7 @@ use crate::MiraError;
 // ── SELECT column list — keep in sync with row_to_user below. ────────────────
 pub(crate) const USER_COLS: &str = "id, username, display_name, email, role, is_active, \
                          created_at, updated_at, last_login, phone, preferred_contact, \
-                         avatar, voice_prefs, token_version";
+                         avatar, voice_prefs, token_version, living_avatar_prefs";
 
 // ── Role ──────────────────────────────────────────────────────────────────────
 
@@ -82,6 +82,11 @@ pub struct User {
     /// closing the gap where a stateless access token stayed valid until its
     /// `exp` even after the account's sessions were revoked. Starts at 0.
     pub token_version:     i64,
+    /// Per-user Living Avatar preferences, stored as a JSON blob
+    /// (`{enabled, captions}`; see [`crate::living_avatar::LivingAvatarPrefs`]).
+    /// `None` = feature off (the default). A distinct UI concern from
+    /// `voice_prefs`, persisted via `set_living_avatar_prefs`.
+    pub living_avatar_prefs: Option<String>,
 }
 
 impl User {
@@ -399,6 +404,10 @@ impl AuthDb {
             // `Claims.tv` / `bump_token_version`). DEFAULT 0 so existing
             // users + tokens (which carry tv=0) keep matching until a bump.
             "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0",
+            // Per-user Living Avatar preferences — a JSON blob
+            // (`{enabled, captions}`). NULL = feature off (the default). A
+            // separate UI concern from voice_prefs, so its own column.
+            "ALTER TABLE users ADD COLUMN living_avatar_prefs TEXT",
             // Drop the now-superseded global override columns. SQLite 3.35+
             // supports DROP COLUMN; on older builds the statements simply
             // fail and we leave the columns hanging — they're harmless dead
@@ -482,6 +491,7 @@ impl AuthDb {
             avatar:            None,
             voice_prefs:       None,
             token_version:     0,
+            living_avatar_prefs: None,
         })
     }
 
@@ -681,6 +691,33 @@ impl AuthDb {
             params![avatar, now, id],
         )
         .map_err(|e| MiraError::DatabaseError(format!("set_avatar: {}", e)))?;
+
+        if rows == 0 {
+            return Err(MiraError::NotFound(format!("User not found: {}", id)));
+        }
+
+        let sql = format!("SELECT {} FROM users WHERE id = ?1", USER_COLS);
+        let mut stmt = conn.prepare(&sql)
+            .map_err(|e| MiraError::DatabaseError(e.to_string()))?;
+        stmt.query_row(params![id], row_to_user)
+            .map_err(|e| MiraError::DatabaseError(e.to_string()))
+    }
+
+    /// Persist the per-user Living Avatar prefs JSON blob. `None` clears the
+    /// column (feature off). Dedicated setter (mirrors `set_avatar`) so the
+    /// field need not be threaded through the multi-arg `update_user`.
+    pub fn set_living_avatar_prefs(
+        &self,
+        id:         &str,
+        prefs_json: Option<&str>,
+    ) -> Result<User, MiraError> {
+        let now  = Self::now_ms();
+        let conn = self.conn.lock().unwrap();
+        let rows = conn.execute(
+            "UPDATE users SET living_avatar_prefs=?1, updated_at=?2 WHERE id=?3",
+            params![prefs_json, now, id],
+        )
+        .map_err(|e| MiraError::DatabaseError(format!("set_living_avatar_prefs: {}", e)))?;
 
         if rows == 0 {
             return Err(MiraError::NotFound(format!("User not found: {}", id)));
@@ -1616,5 +1653,8 @@ pub(super) fn row_to_user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
         // Defaults to 0 on a DB predating the migration (should not happen —
         // the column is NOT NULL DEFAULT 0 — but stay defensive at the parse).
         token_version:     row.get::<_, i64>(13).unwrap_or(0),
+        // Column 14. Defensive `unwrap_or(None)` in case a row predates the
+        // additive migration (the column is nullable TEXT; absent → feature off).
+        living_avatar_prefs: row.get::<_, Option<String>>(14).unwrap_or(None),
     })
 }

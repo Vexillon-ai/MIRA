@@ -68,6 +68,10 @@ pub struct UserResponse {
     /// `telegram`, `signal`, plus any plugin-registered channels). Each
     /// entry can override the response policy, voice id, or both.
     pub voice_prefs:       VoicePrefsMap,
+    /// Living Avatar per-user preferences (opt-in + captions). Parsed from the
+    /// stored blob; defaults (off) when unset. The feature is active only when
+    /// these opt in AND the instance gate `living_avatar.enabled` is on.
+    pub living_avatar_prefs: crate::living_avatar::LivingAvatarPrefs,
 }
 
 impl From<User> for UserResponse {
@@ -87,6 +91,9 @@ impl From<User> for UserResponse {
             avatar:            u.avatar,
             timezone:          None,
             voice_prefs:       parse_user_prefs(u.voice_prefs.as_deref()),
+            living_avatar_prefs: crate::living_avatar::LivingAvatarPrefs::parse(
+                u.living_avatar_prefs.as_deref(),
+            ),
         }
     }
 }
@@ -116,6 +123,11 @@ pub struct UpdateUserRequest {
     /// edit one channel must send the full map back). Empty entries (no
     /// `response_policy` or `voice_id` set) are dropped during normalisation.
     pub voice_prefs:       Option<VoicePrefsMap>,
+    /// Replace the user's Living Avatar preferences. `None` preserves what's
+    /// stored; `Some` replaces it. Defaults (off) serialise back to the stored
+    /// `NULL`, so toggling off is clean.
+    #[serde(default)]
+    pub living_avatar_prefs: Option<crate::living_avatar::LivingAvatarPrefs>,
 }
 
 #[derive(Deserialize)]
@@ -312,7 +324,7 @@ pub async fn update_user_full(
         None      => existing.voice_prefs,
     };
 
-    match auth.update_user(
+    let updated = match auth.update_user(
         &id,
         req.display_name.or(existing.display_name),
         req.email.or(existing.email),
@@ -323,9 +335,21 @@ pub async fn update_user_full(
         req.avatar.or(existing.avatar),
         new_voice_prefs,
     ) {
-        Ok(u)  => axum::Json(UserResponse::from(u)).into_response(),
-        Err(e) => err_resp(e),
-    }
+        Ok(u)  => u,
+        Err(e) => return err_resp(e),
+    };
+
+    // Living Avatar prefs: dedicated setter (mirrors `set_avatar`, so
+    // `update_user`'s signature is untouched). `None` preserves what's stored;
+    // `Some` canonicalises via `to_storage_json` (defaults → NULL).
+    let final_user = match req.living_avatar_prefs {
+        Some(p) => match auth.set_living_avatar_prefs(&id, p.to_storage_json().as_deref()) {
+            Ok(u)  => u,
+            Err(e) => return err_resp(e),
+        },
+        None => updated,
+    };
+    axum::Json(UserResponse::from(final_user)).into_response()
 }
 
 // ── DELETE /api/users/:id ─────────────────────────────────────────────────────

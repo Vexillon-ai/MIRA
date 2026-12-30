@@ -225,6 +225,48 @@ pub struct MiraConfig {
     // here (disabled until its repo + signing key exist).
     #[serde(default)]
     pub packages: PackagesConfig,
+
+    // Living Avatar — an optional animated face in the web voice/chat view,
+    // rendered in a locked-down cross-origin iframe.
+    // This is the INSTANCE gate: the feature activates only when `enabled` is
+    // true AND a user opts in (per-user `living_avatar_prefs`). Off by default —
+    // with `enabled=false` there are zero hooks (no iframe, no prompt change).
+    #[serde(default)]
+    pub living_avatar: LivingAvatarConfig,
+}
+
+/// Instance-level gate for the Living Avatar feature.
+/// Off by default; the feature activates only when `enabled` is true AND the user
+/// opts in via their per-user `living_avatar_prefs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LivingAvatarConfig {
+    /// Instance kill-switch. `false` (default) = feature fully off for everyone,
+    /// zero hooks, regardless of per-user prefs.
+    #[serde(default)]
+    pub enabled: bool,
+
+    /// URL of the pinned, hash-verified `@living-avatar/core` host page loaded
+    /// into the sandboxed iframe. A same-origin static path by default (the
+    /// `sandbox="allow-scripts"` iframe gets an opaque origin regardless, so it
+    /// still cannot reach MIRA's DOM/cookies/tokens); an admin may point this at
+    /// a dedicated origin. Version-pinned at vendor time.
+    #[serde(default = "default_living_avatar_host_page_url")]
+    pub host_page_url: String,
+}
+
+impl Default for LivingAvatarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host_page_url: default_living_avatar_host_page_url(),
+        }
+    }
+}
+
+fn default_living_avatar_host_page_url() -> String {
+    // Served same-origin from the vendored release (web/public/living-avatar/<version>/);
+    // the sandbox gives the iframe an opaque origin regardless. Version-pinned.
+    "/living-avatar/1.1.0/host-3d.html".to_string()
 }
 
 // Restricted Mode configuration. When `profile` names a built-in profile
@@ -4815,6 +4857,7 @@ impl Default for MiraConfig {
             video:           VideoConfig::default(),
             restricted_mode: RestrictedModeConfig::default(),
             packages:        PackagesConfig::default(),
+            living_avatar:   LivingAvatarConfig::default(),
         }
     }
 }

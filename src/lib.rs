@@ -35,6 +35,7 @@ pub mod image;
 pub mod install;
 pub mod setup;
 pub mod email;
+pub mod living_avatar;
 pub mod log_filter;
 pub mod log_rotate;
 pub mod matrix;

@@ -7,6 +7,11 @@ An honest list so MIRA can set expectations rather than over-promise.
 - Kokoro and GPU TTS (Chatterbox AMD Vulkan) shine on the right hardware; on plain CPU, expect Piper-quality or slower synthesis.
 - **Real-time voice turns** (cancel/barge-in, spoken style, speculative turns) are driven by an external voice client over the chat API — MIRA provides the turn lifecycle, not a built-in wake-word/audio loop. Cancelling a turn while a tool is mid-execution drops that tool call mid-flight (for controlled holding, start the turn speculatively — side effects wait for the commit). The per-turn `cached_tokens` figure is reported only by the OpenAI-compatible provider; the lmstudio/ollama providers report it as 0.
 
+## Living Avatar
+- **Off by default and web-only** — the animated avatar shows only in the web chat/voice view, and only when an admin enables it for the instance *and* the user opts in. There is no avatar on Telegram, the TUI, or the mobile clients.
+- **Lip-sync is approximate** — mouth movement is driven from the spoken audio envelope, not from per-phoneme TTS timings, so it reads as talking but won't match individual consonants.
+- **Assets are fetched on demand, not bundled** — the binary ships the feature code but no avatar characters (they are non-AGPL and never embedded). Run `mira vendor-avatar` once to download + verify them from the signed public release into the data dir. MIRA's branded head is proprietary and is added only when you pass its licensed release dir (`--mira-release-dir`).
+
 ## Proactive delivery
 - Check-ins and briefings only fire when the gateway is **running** at the scheduled moment. If the host is asleep/restarting, a window can be missed (the briefing now catches up later the same day, but check-ins don't replay).
 - Delivery depends on the channel being reachable and (for Telegram) MIRA having learned your chat id from a prior inbound message.

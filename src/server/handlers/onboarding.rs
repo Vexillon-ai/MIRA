@@ -625,6 +625,7 @@ mod tests {
             avatar:            None,
             voice_prefs:       None,
             token_version:     0,
+            living_avatar_prefs: None,
         }
     }
 
