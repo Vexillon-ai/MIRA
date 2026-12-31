@@ -58,11 +58,14 @@ COPY prompts/ ./prompts/
 COPY mira-docs/ ./mira-docs/
 COPY bundled-skills/ ./bundled-skills/
 COPY deps/ ./deps/
+# MIRA's own avatar head (CC-BY-4.0) is embedded via include_dir! in
+# src/living_avatar/pack.rs, so the rust build needs assets/ in context.
+COPY assets/ ./assets/
 COPY verification/release-pubkey.minisign ./verification/release-pubkey.minisign
-# Living Avatar integrity lockfiles — embedded via include_str! in
-# src/living_avatar/pack.rs. They carry only pinned SHA-256 hashes + the public
-# signing key (no avatar bytes), so they ship; the avatar assets themselves are
-# git-ignored and fetched at runtime. Required here or the lib fails to compile.
+# The Living Avatar integrity lockfiles are include_str!'d by
+# src/living_avatar/pack.rs (hashes + pinned public key only — no avatar bytes),
+# so the rust build needs them even though the SPA is built in the web-builder
+# stage. Copy ONLY these two files, not all of web/.
 COPY web/living-avatar.lock.json web/living-avatar-samples.lock.json ./web/
 RUN cargo build --release --locked --bin mira
 

@@ -1,0 +1,118 @@
+{
+  "id": "mira",
+  "name": "MIRA (3D look-dev blockout)",
+  "description": "MIRA's 3D avatar head: a stylised look-dev blockout.",
+  "asset": "mira-head-r43a-morphs.glb",
+  "notForShipping": false,
+  "licence": {
+    "spdx": "CC-BY-4.0",
+    "status": "cleared",
+    "attribution": "MIRA avatar by Tarek El Diab — CC-BY-4.0",
+    "source": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "morphs": {
+    "mapping": "identity"
+  },
+  "neutral": {},
+  "bones": {
+    "head": "MIRA_Head",
+    "neck": "MIRA_Neck",
+    "jaw": null,
+    "jawDriver": "morph",
+    "eyeL": "MIRA_EyeL",
+    "eyeR": "MIRA_EyeR"
+  },
+  "framing": {
+    "face": {
+      "distance": 9.425322,
+      "height": -0.09607,
+      "fov": 12
+    },
+    "bust": {
+      "distance": 11.570022,
+      "height": -0.48387,
+      "fov": 16
+    },
+    "body": {
+      "distance": 9.613322,
+      "height": -1.63747,
+      "fov": 30
+    }
+  },
+  "stage": {
+    "aura": {
+      "centre": [
+        0,
+        0
+      ],
+      "size": [
+        0.798,
+        0.7789
+      ],
+      "gradCentre": [
+        0,
+        0.0624
+      ],
+      "gradRadius": [
+        0.8776,
+        0.8569
+      ],
+      "stops": [
+        [
+          0,
+          "#3aa0ff",
+          0.55
+        ],
+        [
+          0.55,
+          "#7b5bff",
+          0.22
+        ],
+        [
+          1,
+          "#7b5bff",
+          0
+        ]
+      ],
+      "opacity": 0.32,
+      "pulse": 0.08,
+      "pulseRate": 1.1
+    },
+    "shadow": {
+      "centre": [
+        0,
+        -0.8245
+      ],
+      "size": [
+        0.5699,
+        0.0987
+      ],
+      "stops": [
+        [
+          0,
+          "#0a1630",
+          0.3
+        ],
+        [
+          0.7,
+          "#0a1630",
+          0.12
+        ],
+        [
+          1,
+          "#0a1630",
+          0
+        ]
+      ],
+      "opacity": 1
+    },
+    "rim": {
+      "colour": "#cfe6ff",
+      "strength": 0.9,
+      "power": 2.4,
+      "auraBoost": 2.6
+    }
+  },
+  "definition": "auto",
+  "framingAnchor": "sphere"
+}

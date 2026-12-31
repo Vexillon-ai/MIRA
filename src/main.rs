@@ -418,16 +418,17 @@ pub enum Command {
     },
     // Remove the Guardian liveness sentinel's supervised unit.
     GuardianUninstall,
-    // Vendor the Living Avatar asset pack into the data dir. Downloads + verifies
-    // the PUBLIC pack (sample characters + host + SDK) from the signed GitHub
-    // release against the committed lockfile hashes, and optionally stages the
-    // proprietary MIRA head from a local release dir. Writes to
+    // Vendor the Living Avatar assets into the data dir. Stages MIRA's own head
+    // (embedded in the binary, CC-BY-4.0) and PULLS the proprietary Living Avatar
+    // package (engine + demo characters) from the signed GitHub release, verified
+    // against the committed lockfile hashes. Writes to
     // `<data_dir>/living-avatar/<version>/`, where the server serves it from — so
-    // a prebuilt binary install can obtain the avatar without rebuilding. Honours
-    // the global `--config` / `--data-dir`.
+    // a prebuilt binary install can obtain the avatar without rebuilding. MIRA
+    // does not bundle the package; this is the explicit, license-notice-bearing
+    // pull. Honours the global `--config` / `--data-dir`.
     VendorAvatar {
-        // Local release dir holding the proprietary MIRA head (never downloaded).
-        // Omit to vendor the public sample pack only.
+        // Override the embedded MIRA head with a local release dir (dev / refresh).
+        // Normally omit it — the MIRA head ships embedded.
         #[arg(long, value_name = "PATH")]
         mira_release_dir: Option<std::path::PathBuf>,
     },
@@ -1441,32 +1442,32 @@ fn load_token(src: &tui::mode::TokenSource) -> Result<String, Box<dyn Error>> {
 
 // `mira vendor-avatar [--mira-release-dir <path>]` — populate the Living Avatar
 // asset pack into the data dir. Synchronous (no tokio runtime): downloads +
-// verifies the public pack from the signed GitHub release against the committed
-// lockfile hashes and installs it under `<data_dir>/living-avatar/<version>/`,
-// where the running server serves it from. Lets a prebuilt binary install obtain
-// the avatar without rebuilding — the non-AGPL bytes never ship inside the
-// binary. The proprietary MIRA head is staged only when its local release dir is
-// supplied. See src/living_avatar/pack.rs.
+// pulls the proprietary Living Avatar package (engine + demo characters) from the
+// signed GitHub release, verifies it against the committed lockfile hashes, and
+// installs it under `<data_dir>/living-avatar/<version>/`, where the running
+// server serves it from. Lets a prebuilt binary install obtain the avatar without
+// rebuilding — MIRA does not bundle that package; the pulled bytes stay in the
+// data dir under the package's own license. MIRA's own head (CC-BY-4.0) is
+// embedded and always staged; `--mira-release-dir` overrides it with a local dir.
+// See src/living_avatar/pack.rs.
 fn vendor_avatar_cli(
     config_override: Option<std::path::PathBuf>,
     mira_release_dir: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
     let cfg = MiraConfig::load(config_override).map_err(|e| format!("config load: {e}"))?;
+    println!(
+        "Living Avatar is free for personal and non-commercial use; organisations and \n\
+         commercial users need a paid license. Pulling the package means you accept its \n\
+         terms. License: https://github.com/Vexillon-ai/living-avatar"
+    );
     let opts = mira::living_avatar::pack::VendorOptions { mira_release_dir };
     let report = mira::living_avatar::pack::vendor(&cfg, &opts)?;
     println!(
-        "mira vendor-avatar: OK — {} sample file(s), {} character(s){} installed to {}",
+        "mira vendor-avatar: OK — MIRA head + {} package file(s), {} character(s) installed to {}",
         report.sample_files,
         report.characters,
-        if report.mira_present { " (incl. MIRA head)" } else { " (public samples only)" },
         report.dest.display(),
     );
-    if !report.mira_present {
-        println!(
-            "  note: MIRA's branded head was not included — pass \
-             --mira-release-dir <path> to add it."
-        );
-    }
     Ok(())
 }
 

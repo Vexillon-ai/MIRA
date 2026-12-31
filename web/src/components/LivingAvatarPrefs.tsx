@@ -21,7 +21,7 @@ import type { AvatarCaptions, AvatarCatalog, AvatarEdge, LivingAvatarPrefs, User
 import styles from './ProfileDialog.module.css'
 
 const DEFAULTS: LivingAvatarPrefs = { enabled: false, captions: 'off', character: 'mira', edge: 'none' }
-const FALLBACK_HOST = '/living-avatar/1.1.0/host-3d.html'
+const FALLBACK_HOST = '/living-avatar/1.1.1/host-3d.html'
 
 const EDGE_OPTIONS: { value: AvatarEdge; label: string }[] = [
   { value: 'none',    label: 'None (no edge)' },
@@ -30,7 +30,7 @@ const EDGE_OPTIONS: { value: AvatarEdge; label: string }[] = [
   { value: 'auto',    label: 'Auto (by background)' },
 ]
 
-/** `/living-avatar/1.1.0/host-3d.html` → `/living-avatar/1.1.0`. */
+/** `/living-avatar/1.1.1/host-3d.html` → `/living-avatar/1.1.1`. */
 function baseDirOf(hostPageUrl: string): string {
   const i = hostPageUrl.lastIndexOf('/')
   return i > 0 ? hostPageUrl.slice(0, i) : hostPageUrl

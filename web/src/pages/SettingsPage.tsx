@@ -393,9 +393,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Admin button: download + verify the Living Avatar asset pack into the data
- *  dir (POST /api/admin/living-avatar/vendor). Lets a running instance obtain
- *  the (non-AGPL, never-embedded) avatar without a rebuild or CLI access. */
+/** Admin button: pull the Living Avatar package into the data dir
+ *  (POST /api/admin/living-avatar/vendor). MIRA's own head (CC-BY-4.0) ships
+ *  embedded; this pulls the proprietary engine + demo characters from the public
+ *  release. The package is free for personal/non-commercial use; organisations
+ *  and commercial users need a paid license — surfaced next to the button. */
 function VendorAvatarButton() {
   const [busy, setBusy] = useState(false)
   const run = async () => {
@@ -404,10 +406,7 @@ function VendorAvatarButton() {
       const { data } = await api.post<{
         ok: boolean; mira_present: boolean; sample_files: number; characters: number
       }>('/api/admin/living-avatar/vendor', {})
-      toast.success(
-        `Avatar assets installed — ${data.characters} character(s)` +
-        (data.mira_present ? ' (incl. MIRA head)' : ' (public samples)'),
-      )
+      toast.success(`Avatar assets installed — ${data.characters} character(s)`)
     } catch (e: unknown) {
       const err = e as { response?: { data?: string }; message?: string }
       toast.error(`Fetch failed: ${err?.response?.data || err?.message || 'unknown error'}`)
@@ -416,10 +415,21 @@ function VendorAvatarButton() {
     }
   }
   return (
-    <button type="button" className={styles.button} onClick={run} disabled={busy}>
-      {busy ? <Loader2 size={14} className={styles.spin} /> : <Download size={14} />}
-      {busy ? 'Fetching…' : 'Fetch avatar assets'}
-    </button>
+    <div>
+      <button type="button" className={styles.button} onClick={run} disabled={busy}>
+        {busy ? <Loader2 size={14} className={styles.spin} /> : <Download size={14} />}
+        {busy ? 'Fetching…' : 'Fetch avatar assets'}
+      </button>
+      <p style={{ fontSize: '0.8em', opacity: 0.75, marginTop: '0.5em', maxWidth: '42em' }}>
+        This downloads the <strong>Living Avatar</strong> package (the renderer and
+        demo characters) from its public release. It is <strong>free for personal
+        and non-commercial use</strong>; organisations and commercial users need a
+        paid license. Pulling it means you accept its terms.{' '}
+        <a href="https://github.com/Vexillon-ai/living-avatar" target="_blank" rel="noreferrer">
+          View license
+        </a>. MIRA's own avatar head ships with MIRA (CC-BY-4.0) and is always available.
+      </p>
+    </div>
   )
 }
 

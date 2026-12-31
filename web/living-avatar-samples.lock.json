@@ -1,12 +1,12 @@
 {
-  "_comment": "Integrity pin for the PUBLIC Living Avatar release (github.com/Vexillon-ai/living-avatar v1.1.0): the sample characters AND the host page. These are Vexillon-licensed assets (LicenseRef-Vexillon-LivingAvatar, cleared) \u2014 NOT AGPL \u2014 so, like the MIRA pack, the vendored bytes under web/public/living-avatar/<version>/ are git-ignored and reproduced by `npm run vendor:living-avatar`, which verifies the release's ed25519 signature AND every file hash against this lockfile before copying. `stripPrefix` maps a signed manifest path (assets/..) to the vendored path; a per-file `dest` overrides it. The host comes from the PUBLIC release (not the internal MIRA pack) because only the public host's renderer honours each character's own `x-style` \u2014 the internal host-3d.html always drew MIRA's SVG face layer, making every sample look MIRA-morphed. 1.1.0's host adds the `definition:\"none\"` edge-treatment lever (no outline, rim glow or ground shadow) which the panel sets for MIRA-family heads. The SDK is byte-identical across releases, so it stays in the MIRA pack's lockfile.",
+  "_comment": "Integrity pin for the PUBLIC Living Avatar package (github.com/Vexillon-ai/living-avatar v1.1.0): the engine (host page + host SDK) AND the demo characters. The package is PROPRIETARY (free for personal/non-commercial use; a paid license is required for commercial/organisational use); MIRA does not bundle or redistribute it — the instance PULLS it on demand from the public release, and the pulled bytes under web/public/living-avatar/<version>/ (and the served data dir) are git-ignored and reproduced by `npm run vendor:living-avatar`, which verifies the release's ed25519 signature AND every file hash against this lockfile before copying. `stripPrefix` maps a signed manifest path (assets/..) to the vendored path; a per-file `dest` overrides it. The host comes from the PUBLIC release (not the internal MIRA pack) because only the public host's renderer honours each character's own `x-style` — the internal host-3d.html always drew MIRA's SVG face layer, making every sample look MIRA-morphed. 1.1.0's host adds the `definition:\"none\"` edge-treatment lever (no outline, rim glow or ground shadow) which the panel sets for MIRA-family heads. The host SDK (host-sdk.mjs) ships here too: the public host page loads it, so a public-only install needs it — it is byte-identical across releases, so the MIRA pack no longer pins its own copy.",
   "name": "living-avatar-samples",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "algorithm": "sha256",
   "signature": "ed25519",
   "signingKeySpkiB64": "MCowBQYDK2VwAyEA4ZrNygRboZkhcN4fJktxZ0U5YQDgSR15NNpA+y/5AXQ=",
   "publicRepo": "Vexillon-ai/living-avatar",
-  "downloadAsset": "living-avatar-1.1.0.zip",
+  "downloadAsset": "living-avatar-1.1.1.zip",
   "manifestName": "release-manifest.json",
   "sigName": "release-manifest.json.sig",
   "pubName": "keys/release-signing.pub",
@@ -14,10 +14,16 @@
   "destSubdir": "",
   "files": [
     {
-      "file": "assets/living-avatar-host-1.1.0.html",
+      "file": "assets/living-avatar-host-1.1.1.html",
       "dest": "host-3d.html",
-      "sha256": "c22ba46c271f5b6ca7748294e8213512c84a523b38b101455e883207dd00bb69",
+      "sha256": "bdd42f677a13ca35825697d136f4bd15014dd0d69d871cbf627efa0afa225757",
       "bytes": 1025707
+    },
+    {
+      "file": "assets/living-avatar-host-sdk-1.1.1.mjs",
+      "dest": "host-sdk.mjs",
+      "sha256": "78dc3c3188aa937d0a4dbf07e31529a9b2572f170b04bba9a4c6cd9b621706f0",
+      "bytes": 23578
     },
     {
       "file": "assets/characters/index.json",

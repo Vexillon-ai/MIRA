@@ -12,9 +12,11 @@ dist
 dist-ssr
 *.local
 
-# Vendored Living Avatar release — proprietary ("All rights reserved"); MUST NOT
-# be committed to this public AGPL repo. Reproduced by `npm run vendor:living-avatar`
-# from the pinned, signed release (verified against web/living-avatar.lock.json).
+# Pulled Living Avatar package — the PROPRIETARY engine (host page + host SDK) and
+# demo characters, NOT committed/redistributed by MIRA; pulled by the user via
+# `npm run vendor:living-avatar` from the pinned, signed public release under that
+# package's own license. (MIRA's own head is CC-BY-4.0 and IS committed, at
+# assets/living-avatar/mira-character/.)
 public/living-avatar/
 
 # Editor directories and files

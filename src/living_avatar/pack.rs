@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // src/living_avatar/pack.rs
-//! Runtime vendoring of the Living Avatar asset pack into a writable data dir.
+//! Runtime staging of the Living Avatar asset pack into a writable data dir.
 //!
-//! The avatar characters, host page and renderer SDK are **non-AGPL** (the
-//! samples are Vexillon-licensed; MIRA's head is proprietary). They must never be
-//! committed to this public AGPL repo and — crucially — must never be **embedded
-//! into the binary** (the web bundle is baked in via `include_dir!`). So instead
-//! of shipping inside the binary, the pack is served from a writable data dir
-//! (`<data_dir>/living-avatar/<version>/`) and populated **on demand** by the
-//! verified download below (`mira vendor-avatar`).
+//! MIRA's **own** avatar head is committed under
+//! `assets/living-avatar/mira-character/` (CC-BY-4.0 — see its `LICENSE`) and
+//! **embedded into the binary** via `include_dir!`, so MIRA's head ships with
+//! MIRA and is always present.
+//!
+//! The Living Avatar **package** — the engine (sandboxed host page + renderer
+//! SDK) and the demo characters — is a separate, **proprietary** product (free
+//! for personal / non-commercial use; a paid license is required for commercial
+//! or organisational use). MIRA does **not** bundle or redistribute it: the
+//! instance *pulls* it on demand from the public release at
+//! `github.com/Vexillon-ai/living-avatar`, under that package's own license, when
+//! an admin runs `mira vendor-avatar` or clicks Fetch avatar assets. Everything
+//! is served from a writable data dir (`<data_dir>/living-avatar/<version>/`).
 //!
 //! ## Trust model (why there is no signature check here)
 //!
@@ -18,21 +24,22 @@
 //! SHA-256 + byte size for every file (plus the pinned signing key, used by the
 //! `scripts/vendor-living-avatar.mjs` *update* path). Because the pinned hashes
 //! live in the trusted binary and SHA-256 is preimage-resistant, verifying every
-//! downloaded/read byte against the pinned hash fully protects integrity: a
-//! tampered GitHub asset cannot match the pinned hash. The ed25519 manifest
-//! signature is therefore verified where it matters — in the vendor script, when
-//! the lockfile itself is produced/updated — not again at runtime against
-//! hashes we already trust. (This mirrors how package managers enforce a
-//! committed lockfile's hashes without re-checking upstream signatures on every
-//! install.)
+//! embedded/downloaded byte against the pinned hash fully protects integrity: a
+//! tampered GitHub asset — or a corrupted embedded copy — cannot match the
+//! pinned hash. The ed25519 manifest signature is therefore verified where it
+//! matters — in the vendor script, when the lockfile itself is produced/updated —
+//! not again at runtime against hashes we already trust. (This mirrors how
+//! package managers enforce a committed lockfile's hashes without re-checking
+//! upstream signatures on every install.)
 //!
-//! The **public** pack (samples + host + SDK) is fetched from the signed public
-//! GitHub release. The **proprietary MIRA head** is not public and is only staged
-//! when a local release dir is supplied; public installs get the samples.
+//! The **MIRA head** is staged from the embedded copy by default (a local release
+//! dir overrides it, dev / refresh); the proprietary engine + demo characters are
+//! pulled from the signed public release.
 
 use std::io::Read;
 use std::path::PathBuf;
 
+use include_dir::{Dir, include_dir};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -42,6 +49,11 @@ use crate::config::MiraConfig;
 /// tree. Public data (hashes + pinned key); no avatar bytes.
 const SAMPLES_LOCK: &str = include_str!("../../web/living-avatar-samples.lock.json");
 const MIRA_LOCK: &str = include_str!("../../web/living-avatar.lock.json");
+
+/// MIRA's own avatar head (CC-BY-4.0), embedded so it ships with every binary.
+/// The paths inside match the MIRA lockfile's `files[].file` (e.g.
+/// `character/mira-head-r43a-morphs.glb`).
+static MIRA_CHARACTER: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/living-avatar/mira-character");
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,10 +101,13 @@ fn sha256_hex(b: &[u8]) -> String {
     hex::encode(h.finalize())
 }
 
-/// A pinned-file source: either a local release directory (the proprietary MIRA
-/// pack) or an in-memory release zip (the downloaded public pack, with the
-/// `living-avatar-<version>/` top-level prefix the release tooling adds).
+/// A pinned-file source: the embedded MIRA head, a local release directory (a
+/// dev override for the MIRA head), or an in-memory release zip (the pulled
+/// Living Avatar package, with the `living-avatar-<version>/` top-level prefix the
+/// release tooling adds).
 enum Source {
+    /// Files embedded in the binary (MIRA's own head, `include_dir!`).
+    Embedded(&'static Dir<'static>),
     Dir(PathBuf),
     Zip {
         archive: zip::ZipArchive<std::io::Cursor<Vec<u8>>>,
@@ -103,6 +118,10 @@ enum Source {
 impl Source {
     fn read(&mut self, file: &str) -> Result<Vec<u8>, String> {
         match self {
+            Source::Embedded(dir) => dir
+                .get_file(file)
+                .map(|f| f.contents().to_vec())
+                .ok_or_else(|| format!("embedded MIRA pack is missing {file}")),
             Source::Dir(root) => {
                 std::fs::read(root.join(file)).map_err(|e| format!("read {file}: {e}"))
             }
@@ -177,7 +196,7 @@ fn download_public_zip(lock: &Lock) -> Result<Vec<u8>, String> {
 }
 
 /// Open the downloaded zip and find the top-level prefix (e.g.
-/// `living-avatar-1.1.0/`) that contains the pinned files.
+/// `living-avatar-<version>/`) that contains the pinned files.
 fn open_public_zip(zip_bytes: Vec<u8>, lock: &Lock) -> Result<Source, String> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
         .map_err(|e| format!("open release zip: {e}"))?;
@@ -303,41 +322,59 @@ pub fn pack_base(config: &MiraConfig) -> PathBuf {
     config.data_dir_path().join("living-avatar")
 }
 
+/// The pinned Living Avatar package version, read from the embedded samples
+/// lockfile — the single source of truth for the served path
+/// `/living-avatar/<version>/…` and the install dir `<data_dir>/living-avatar/
+/// <version>/`. Returns `None` only if the compiled-in lock JSON is somehow
+/// unparseable (unit tests guard that it parses), so a correctly built binary
+/// always gets a value.
+pub fn current_version() -> Option<String> {
+    serde_json::from_str::<Lock>(SAMPLES_LOCK)
+        .ok()
+        .map(|l| l.version)
+}
+
 /// Options for [`vendor`].
 #[derive(Default)]
 pub struct VendorOptions {
-    /// Optional local release dir for the proprietary MIRA head (never public).
-    /// When `None`, only the public sample pack is vendored.
+    /// Optional local release dir to source the MIRA head from instead of the
+    /// embedded copy (dev / refresh). When `None`, the embedded CC-BY head is
+    /// used, so MIRA is always present.
     pub mira_release_dir: Option<PathBuf>,
 }
 
 /// What a successful [`vendor`] produced.
 pub struct VendorReport {
+    /// Always `true` now — the MIRA head is embedded and always staged.
     pub mira_present: bool,
     pub sample_files: usize,
     pub characters: usize,
     pub dest: PathBuf,
 }
 
-/// Download + verify the public pack (and optionally stage the local MIRA head),
-/// then install it atomically under `<data_dir>/living-avatar/<version>/`.
+/// Stage the embedded MIRA head, download + verify the public pack, then install
+/// it atomically under `<data_dir>/living-avatar/<version>/`.
 /// Blocking (network + disk) — call off the async runtime or via `spawn_blocking`.
 pub fn vendor(config: &MiraConfig, opts: &VendorOptions) -> Result<VendorReport, String> {
     let samples: Lock =
         serde_json::from_str(SAMPLES_LOCK).map_err(|e| format!("samples lockfile: {e}"))?;
     let version = samples.version.clone();
 
-    // Proprietary MIRA head — local only, optional.
-    let mut mira_staged: Vec<Staged> = Vec::new();
-    if let Some(dir) = &opts.mira_release_dir {
-        if !dir.is_dir() {
-            return Err(format!("MIRA release dir not found: {}", dir.display()));
+    // MIRA's own head — embedded in the binary by default (CC-BY-4.0), or read
+    // from a local release dir when one is supplied (dev / refresh). Always
+    // staged, so every install has MIRA.
+    let mira: Lock =
+        serde_json::from_str(MIRA_LOCK).map_err(|e| format!("MIRA lockfile: {e}"))?;
+    let mut mira_src = match &opts.mira_release_dir {
+        Some(dir) => {
+            if !dir.is_dir() {
+                return Err(format!("MIRA release dir not found: {}", dir.display()));
+            }
+            Source::Dir(dir.clone())
         }
-        let mira: Lock =
-            serde_json::from_str(MIRA_LOCK).map_err(|e| format!("MIRA lockfile: {e}"))?;
-        let mut src = Source::Dir(dir.clone());
-        mira_staged = verify_and_stage(&mut src, &mira)?;
-    }
+        None => Source::Embedded(&MIRA_CHARACTER),
+    };
+    let mira_staged = verify_and_stage(&mut mira_src, &mira)?;
 
     // Public pack — verified download.
     let zip = download_public_zip(&samples)?;
@@ -407,10 +444,11 @@ mod tests {
     fn dest_applies_strip_prefix_and_explicit_dest() {
         let lock: Lock = serde_json::from_str(SAMPLES_LOCK).unwrap();
         // host carries an explicit dest; characters are strip-prefixed.
+        let host_name = format!("living-avatar-host-{}.html", lock.version);
         let host = lock
             .files
             .iter()
-            .find(|f| f.file.ends_with("host-1.1.0.html"))
+            .find(|f| f.file.ends_with(&host_name))
             .unwrap();
         assert_eq!(dest_of(&lock, host), "host-3d.html");
         let idx = lock

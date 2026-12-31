@@ -1,0 +1,30 @@
+MIRA Avatar — Character Asset License
+=====================================
+
+Copyright (c) 2026 Tarek El Diab.
+
+SPDX-License-Identifier: CC-BY-4.0
+
+The MIRA avatar character assets in this directory — the head model
+`character/mira-head-r43a-morphs.glb` and its manifests
+(`character/manifest.json`, `character/svg-manifest.json`) — are licensed
+under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).
+
+You are free to:
+  • Share  — copy and redistribute the assets in any medium or format.
+  • Adapt  — remix, transform, and build upon them, for any purpose, even
+             commercially.
+
+Under the following term:
+  • Attribution — You must give appropriate credit (see NOTICE), provide a
+    link to the license, and indicate if changes were made. You may do so in
+    any reasonable manner, but not in any way that suggests the licensor
+    endorses you or your use.
+
+The full legal text of CC-BY-4.0 is available at:
+  https://creativecommons.org/licenses/by/4.0/legalcode
+
+This license covers ONLY these character assets. The MIRA software itself is
+licensed separately under AGPL-3.0-or-later (see the repository LICENSE), and
+the downloadable public sample characters, host page and renderer SDK carry
+their own licenses from the Living Avatar project.

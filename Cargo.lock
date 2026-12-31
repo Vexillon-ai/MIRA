@@ -4272,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "mira"
-version = "0.403.0"
+version = "0.404.4"
 dependencies = [
  "aes-gcm",
  "ammonia",

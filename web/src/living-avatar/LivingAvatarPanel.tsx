@@ -22,7 +22,7 @@ import { avatarBus, type AvatarHandle, type HostSdkModule } from './avatarBus'
 import styles from './LivingAvatarPanel.module.css'
 
 interface Props {
-  /** The pinned host-page URL, e.g. `/living-avatar/1.1.0/host-3d.html`. */
+  /** The pinned host-page URL, e.g. `/living-avatar/1.1.1/host-3d.html`. */
   hostPageUrl: string
   /** Caption mode negotiated at mount; a change remounts the avatar. */
   captions: 'off' | 'on'
@@ -48,7 +48,7 @@ interface Catalog {
 
 type Status = 'loading' | 'ready' | 'error'
 
-/** `/living-avatar/1.1.0/host-3d.html` → `/living-avatar/1.1.0`. */
+/** `/living-avatar/1.1.1/host-3d.html` → `/living-avatar/1.1.1`. */
 function baseDirOf(hostPageUrl: string): string {
   const i = hostPageUrl.lastIndexOf('/')
   return i > 0 ? hostPageUrl.slice(0, i) : hostPageUrl

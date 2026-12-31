@@ -266,7 +266,7 @@ impl Default for LivingAvatarConfig {
 fn default_living_avatar_host_page_url() -> String {
     // Served same-origin from the vendored release (web/public/living-avatar/<version>/);
     // the sandbox gives the iframe an opaque origin regardless. Version-pinned.
-    "/living-avatar/1.1.0/host-3d.html".to_string()
+    "/living-avatar/1.1.1/host-3d.html".to_string()
 }
 
 // Restricted Mode configuration. When `profile` names a built-in profile
@@ -4612,8 +4612,45 @@ impl MiraConfig {
             }
         }
 
+        // Keep `living_avatar.host_page_url` in step with the pinned pack version.
+        // The value is persisted the first time the avatar is enabled, so an
+        // instance that enabled it before a package bump would otherwise keep
+        // pointing at the old `/living-avatar/<old>/host-3d.html` — which 404s
+        // once a re-vendor installs the new version dir (the old dir isn't
+        // referenced by the served config anymore). In-memory, idempotent.
+        cfg.normalize_living_avatar_host_url();
+
         info!("Config loaded successfully from {:?}", path);
         Ok(cfg)
+    }
+
+    /// Rewrite a default-shaped `living_avatar.host_page_url` whose version
+    /// segment has drifted from the pinned pack version to the current one.
+    /// Only the same-origin default form `/living-avatar/<seg>/host-3d.html`
+    /// (single, non-empty, slash-free `<seg>`) is touched; a custom host URL
+    /// (a different path shape or a dedicated origin an admin set) is left
+    /// alone. No config write — applied in memory on each load.
+    fn normalize_living_avatar_host_url(&mut self) {
+        let Some(current) = crate::living_avatar::pack::current_version() else {
+            return;
+        };
+        let url = self.living_avatar.host_page_url.clone();
+        let Some(rest) = url.strip_prefix("/living-avatar/") else {
+            return;
+        };
+        let Some(seg) = rest.strip_suffix("/host-3d.html") else {
+            return;
+        };
+        if seg.is_empty() || seg.contains('/') || seg == current {
+            return;
+        }
+        let updated = format!("/living-avatar/{current}/host-3d.html");
+        info!(
+            "living_avatar.host_page_url '{}' pinned a stale pack version; \
+             normalising to '{}' (pinned version {})",
+            url, updated, current
+        );
+        self.living_avatar.host_page_url = updated;
     }
 
     // First-run setup: check for legacy TOML, then create a new config.
@@ -5883,6 +5920,34 @@ mod tests {
         let cfg = MiraConfig::default_with_path();
         let json = serde_json::to_value(&cfg).unwrap();
         assert!(validate_config_json(&json).is_ok());
+    }
+
+    #[test]
+    fn normalize_living_avatar_host_url_rewrites_stale_version_only() {
+        let current = crate::living_avatar::pack::current_version().expect("pinned version");
+        let expected = format!("/living-avatar/{current}/host-3d.html");
+
+        // Stale default-shaped path → rewritten to the pinned version.
+        let mut cfg = MiraConfig::default();
+        cfg.living_avatar.host_page_url = "/living-avatar/0.0.0/host-3d.html".to_string();
+        cfg.normalize_living_avatar_host_url();
+        assert_eq!(cfg.living_avatar.host_page_url, expected);
+
+        // Already current → untouched (idempotent).
+        cfg.normalize_living_avatar_host_url();
+        assert_eq!(cfg.living_avatar.host_page_url, expected);
+
+        // A custom host URL (different shape / dedicated origin) is left alone.
+        for custom in [
+            "https://avatars.example.com/host-3d.html",
+            "/living-avatar/1.1.0/other.html",
+            "/living-avatar/a/b/host-3d.html",
+        ] {
+            let mut c = MiraConfig::default();
+            c.living_avatar.host_page_url = custom.to_string();
+            c.normalize_living_avatar_host_url();
+            assert_eq!(c.living_avatar.host_page_url, custom, "custom URL must not change");
+        }
     }
 
     #[test]

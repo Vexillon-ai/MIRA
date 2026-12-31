@@ -1,0 +1,100 @@
+{
+  "id": "mira-svg2d",
+  "name": "MIRA (shaded 2D, svg2d reference/fallback)",
+  "renderer": "svg2d",
+  "asset": "../../scene.svg",
+  "notForShipping": false,
+  "licence": {
+    "spdx": "CC-BY-4.0",
+    "status": "cleared",
+    "attribution": "MIRA avatar by Tarek El Diab — CC-BY-4.0",
+    "source": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "style": {
+    "browVisibility": {
+      "curve": "smoothstep",
+      "from": 0,
+      "to": 0.32,
+      "max": 1,
+      "colour": "#3a4f6e",
+      "featherPx": 0.8
+    },
+    "blush": {
+      "cheekScaleBase": 0.85,
+      "cheekScalePerSquint": 0.5
+    },
+    "outline": {
+      "color": "#001f3f"
+    },
+    "eyeRadius": {
+      "base": 30,
+      "perEyeWide": 30,
+      "maxWideBoost": 6,
+      "perEyeSquint": 6
+    },
+    "lips": {
+      "design": "r43c",
+      "r43a": {
+        "upperBand": 1.5,
+        "lowerBand": 2,
+        "seam": 1,
+        "lowerStroke": 1.6,
+        "lowerColour": "#2c587f",
+        "lowerOpacity": 0.55,
+        "pink": "#c98b97",
+        "pinkOpacity": 0.55,
+        "parted": {
+          "upperBand": 3,
+          "lowerBand": 4,
+          "lowerStroke": 2.6
+        }
+      },
+      "r43b": {
+        "upperBand": 1.5,
+        "lowerBand": 2,
+        "seam": 1.6,
+        "lowerStroke": 1.6,
+        "lowerColour": "#2c587f",
+        "lowerOpacity": 0.55,
+        "pink": "#c98b97",
+        "pinkOpacity": 0.55,
+        "parted": {
+          "upperBand": 3,
+          "lowerBand": 4,
+          "lowerStroke": 2.6
+        },
+        "upperBorder": {
+          "width": 1.8,
+          "opacity": 0.55,
+          "colour": "#00203c"
+        }
+      },
+      "r43c": {
+        "upperBand": 1.5,
+        "lowerBand": 2,
+        "seam": 1.6,
+        "lowerStroke": 1.6,
+        "lowerColour": "#2c587f",
+        "lowerOpacity": 0.55,
+        "pink": "#c98b97",
+        "pinkOpacity": 0.55,
+        "parted": {
+          "upperBand": 3,
+          "lowerBand": 4,
+          "lowerStroke": 2.6
+        },
+        "upperBorder": {
+          "width": 1.8,
+          "opacity": 0.55,
+          "colour": "#00203c"
+        },
+        "hybrid": {
+          "from": 0.05,
+          "to": 0.15,
+          "restWidth": 6,
+          "restOpacity": 1
+        }
+      }
+    }
+  }
+}

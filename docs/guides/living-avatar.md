@@ -37,33 +37,40 @@ An administrator turns the feature on once for the instance. In your config:
 This is the kill-switch. While it's `false` (the default), the avatar is
 unavailable to everyone, whatever their personal setting.
 
-## Step 2 — fetch the avatar assets
+## Step 2 — the avatar assets
 
-Avatar characters and the renderer are **not shipped with MIRA** (they carry
-their own, non-AGPL licence) and are **not embedded in the binary**. Instead the
-running instance downloads them on demand into its data directory. Run, once:
+**MIRA's own head ships with MIRA** (it's embedded in the binary under
+**CC-BY-4.0**), so it's available as soon as you enable the feature.
+
+The renderer/host **engine** and the **demo characters** are the **Living Avatar
+package** — a separate, **proprietary** product. MIRA does not bundle it; you
+**pull** it on demand from the public release into the instance's data directory:
 
 ```bash
 mira vendor-avatar
 ```
 
-This fetches the public release from
-[`github.com/Vexillon-ai/living-avatar`](https://github.com/Vexillon-ai/living-avatar),
-verifies a SHA-256 for **every** file against a lockfile baked into the binary
+> **License.** The Living Avatar package is **free for personal and
+> non-commercial use**; **organisations and commercial users need a paid Living
+> Avatar license**. Pulling it means you accept its terms — it's your
+> responsibility to comply. See the license at
+> [`github.com/Vexillon-ai/living-avatar`](https://github.com/Vexillon-ai/living-avatar).
+
+This stages MIRA's embedded head and pulls the package from the public release,
+verifying a SHA-256 for **every** file against a lockfile baked into the binary
 before writing a byte (a tampered or unexpected download is refused), and
-installs the pack under `<data_dir>/living-avatar/<version>/`, which the server
-serves directly. No rebuild and no source tree are needed — it works for a
-plain binary install. The command honours the global `--config` / `--data-dir`.
+installs it under `<data_dir>/living-avatar/<version>/`, which the server serves
+directly. No rebuild and no source tree are needed — it works for a plain binary
+install. The command honours the global `--config` / `--data-dir`.
 
 Prefer the UI? An admin can click **Fetch avatar assets** under
-**Settings → Living avatar** instead — it does exactly the same download + verify
-on the running instance.
+**Settings → Living avatar** instead — it shows the same license notice and does
+the same pull on the running instance. Until the package is pulled (or on an
+air-gapped instance that can't reach the release), the panel reports the avatar
+as unavailable.
 
-> **MIRA's own branded head** is a separate, proprietary pack and is never part
-> of the public download — the command brings the sample characters (Tobi, Lumi,
-> Koda, Miso, Nia, Leo, Vex) and the renderer. If you have a licensed copy of the
-> MIRA head's release directory, add it with
-> `mira vendor-avatar --mira-release-dir /path/to/mira-pack`.
+> Developers: `--mira-release-dir /path/to/mira-pack` overrides the embedded MIRA
+> head with a local pack dir (dev / refresh).
 
 > Building from source instead? `npm run vendor:living-avatar -- --download` in
 > `web/` bakes the same verified pack into the SPA at build time.

@@ -4,10 +4,13 @@
 //! Admin action: vendor the Living Avatar asset pack into the data dir.
 //!
 //! The same operation as the `mira vendor-avatar` CLI, exposed for the admin web
-//! UI: download + verify the PUBLIC pack (and optionally stage a server-local
-//! MIRA head) and install it under `<data_dir>/living-avatar/<version>/`, which
-//! the server serves from. Admin-only. The verified bytes never touch the
-//! (AGPL) binary — they live only in the data dir. See src/living_avatar/pack.rs.
+//! UI: stage MIRA's embedded head (CC-BY-4.0) and *pull* the proprietary Living
+//! Avatar package (engine + demo characters) from the public release, then
+//! install it under `<data_dir>/living-avatar/<version>/`, which the server
+//! serves from. Admin-only. MIRA does not bundle the package — the pulled bytes
+//! live only in the data dir, under that package's own free-personal / paid-org
+//! license (the web surfaces that notice at the button). See
+//! src/living_avatar/pack.rs.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,8 +24,8 @@ use crate::web::LiveConfig;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct VendorAvatarRequest {
-    /// Optional server-local release dir for the proprietary MIRA head (never
-    /// downloaded). Omit to vendor the public sample pack only.
+    /// Optional server-local release dir to override the embedded MIRA head
+    /// (dev / refresh). Omit — the MIRA head ships embedded and is always staged.
     #[serde(default)]
     pub mira_release_dir: Option<String>,
 }
@@ -30,7 +33,7 @@ pub struct VendorAvatarRequest {
 #[derive(Serialize)]
 pub struct VendorAvatarResponse {
     pub ok: bool,
-    /// Whether the proprietary MIRA head was included.
+    /// Whether the MIRA head was included — always true now (embedded).
     pub mira_present: bool,
     pub sample_files: usize,
     pub characters: usize,

@@ -10,7 +10,7 @@ An honest list so MIRA can set expectations rather than over-promise.
 ## Living Avatar
 - **Off by default and web-only** — the animated avatar shows only in the web chat/voice view, and only when an admin enables it for the instance *and* the user opts in. There is no avatar on Telegram, the TUI, or the mobile clients.
 - **Lip-sync is approximate** — mouth movement is driven from the spoken audio envelope, not from per-phoneme TTS timings, so it reads as talking but won't match individual consonants.
-- **Assets are fetched on demand, not bundled** — the binary ships the feature code but no avatar characters (they are non-AGPL and never embedded). Run `mira vendor-avatar` once to download + verify them from the signed public release into the data dir. MIRA's branded head is proprietary and is added only when you pass its licensed release dir (`--mira-release-dir`).
+- **MIRA's head ships in the binary; the Living Avatar package is pulled on demand** — MIRA's own head (CC-BY-4.0) is embedded, so it's always available. The Living Avatar package (renderer/host engine + demo characters) is a separate **proprietary** product (free personal/non-commercial; paid for commercial/org) that MIRA does not bundle — an admin pulls it from the signed public release via `mira vendor-avatar` or **Fetch avatar assets**, and it's verified before serving. Until it's pulled (or on an air-gapped instance that can't reach the release), the panel reports the avatar unavailable.
 
 ## Proactive delivery
 - Check-ins and briefings only fire when the gateway is **running** at the scheduled moment. If the host is asleep/restarting, a window can be missed (the briefing now catches up later the same day, but check-ins don't replay).

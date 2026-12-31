@@ -7,16 +7,19 @@
 //
 // Two sources are vendored into the same git-ignored destDir:
 //
-//   1. The MIRA character pack — the internal, host-integration release
-//      (`web/living-avatar.lock.json`): host-3d.html, host-sdk.mjs, and the
-//      branded `character/` (MIRA's head + its SVG facial layer).
+//   1. The MIRA character pack — MIRA's OWN head, CC-BY-4.0
+//      (`web/living-avatar.lock.json`): the branded `character/` (MIRA's head +
+//      its SVG facial layer). In MIRA itself this ships embedded; this script's
+//      MIRA path is for dev/refresh from a local release dir. The host page and
+//      SDK come from the public package (below).
 //      Release dir resolution (first that exists, unless given as argv):
 //        argv[2]  →  $LIVING_AVATAR_RELEASE_DIR  →  the local dev path.
 //
-//   2. The public sample characters + host — the PUBLIC GitHub release
-//      (`web/living-avatar-samples.lock.json`): Vexillon-licensed sample heads
-//      (Tobi, Lumi, Koda, …) under `assets/characters/`, re-rooted to
-//      `characters/`, plus the host page. Resolution:
+//   2. The Living Avatar PACKAGE — the PROPRIETARY public release
+//      (`web/living-avatar-samples.lock.json`): the engine (host page
+//      host-3d.html + SDK host-sdk.mjs) and the demo characters (Tobi, Lumi,
+//      Koda, …) under `assets/characters/`, re-rooted to `characters/`. Free for
+//      personal/non-commercial use; paid for commercial/org. Resolution:
 //        $LIVING_AVATAR_PUBLIC_RELEASE_DIR  →  <release-dir>/../public/<version>
 //        →  DOWNLOAD the signed release zip from GitHub (decision (a)).
 //      `--download` forces the download path even when a local dir exists. The
@@ -25,9 +28,11 @@
 //      the SAME verify path. Absent/unreachable → skipped (picker degrades to
 //      MIRA only, or the feature stays unavailable if MIRA is also absent).
 //
-// Both avatar packs are NON-AGPL (MIRA is proprietary; the samples are
-// LicenseRef-Vexillon-LivingAvatar), and the MIRA repo is public AGPL-3.0, so
-// the vendored bytes are git-ignored (see .gitignore) and NEVER committed. This
+// The Living Avatar package (engine + demo characters) is PROPRIETARY (free
+// personal/non-commercial; paid for commercial/org) and is pulled, not bundled —
+// its vendored bytes are git-ignored (see .gitignore) and NEVER committed. (The
+// MIRA head itself is CC-BY-4.0 and in MIRA ships embedded; here it comes from a
+// local dir for dev/refresh.) This
 // script reproduces them from the pinned, signed releases.
 //
 // Exit codes: 0 = vendored OK (or the MIRA release is absent and --require not
@@ -41,7 +46,7 @@
 
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
 import {
-  readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, statSync, readdirSync,
+  readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, readdirSync,
 } from "node:fs";
 import { join, dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -133,8 +138,8 @@ function verifyAndStage(releaseDir, lock, { manifestName, sigName, pubName, stri
 // SAME verifyAndStage path. SECURITY: the pinned signing key AND every file hash
 // live in the committed lockfile, so the network is only transport — a tampered
 // download fails verification exactly as a tampered local dir would. The
-// proprietary MIRA pack is NOT public and is never downloaded; it comes only from
-// the local pinned release when present.
+// MIRA head is not part of the public package and is never downloaded here; it
+// comes only from the local pinned release when present (in MIRA it ships embedded).
 
 async function httpGetBuffer(url) {
   const res = await fetch(url, {
@@ -204,12 +209,24 @@ async function resolveOrDownloadPublic(samplesLock, version, localGuessDir, forc
   if (!forceDownload && existsSync(localGuessDir)) return { dir: localGuessDir };
   const repo = samplesLock.publicRepo || "Vexillon-ai/living-avatar";
   const asset = samplesLock.downloadAsset || `living-avatar-${version}.zip`;
+  // Defense-in-depth: the lockfile is a committed trust anchor, but still
+  // constrain the file-derived components that flow into the fetch URL to safe
+  // shapes (the host is the constant github.com). owner/repo = exactly one
+  // slash and no path traversal; version = strict semver; asset = a plain .zip.
+  if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo) || repo.includes("..")) {
+    die(2, `refusing unsafe publicRepo in lockfile: "${repo}"`);
+  }
+  if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    die(2, `refusing unsafe version in lockfile: "${version}"`);
+  }
+  if (!/^[A-Za-z0-9._-]+\.zip$/.test(asset) || asset.includes("..")) {
+    die(2, `refusing unsafe downloadAsset in lockfile: "${asset}"`);
+  }
   const url = `https://github.com/${repo}/releases/download/v${version}/${asset}`;
   console.log(`vendor-living-avatar: public release not local — downloading ${url}`);
   const zip = await httpGetBuffer(url);
-  const tmp = join(tmpdir(), `mira-living-avatar-${version}-${process.pid}`);
-  rmSync(tmp, { recursive: true, force: true });
-  mkdirSync(tmp, { recursive: true });
+  // Unique, 0700, random-suffixed temp dir (no predictable name / TOCTOU).
+  const tmp = mkdtempSync(join(tmpdir(), "mira-living-avatar-"));
   unzipToDir(zip, tmp);
   return { dir: findReleaseRoot(tmp, samplesLock.manifestName), cleanup: tmp };
 }
@@ -238,7 +255,7 @@ if (existsSync(releaseDir)) {
   if (require_) die(2, msg);
   console.warn(
     `vendor-living-avatar: ${msg}\n` +
-      "  → the proprietary MIRA head will be absent; continuing with the public pack.\n" +
+      "  → MIRA's head will be absent from this dev vendor; continuing with the package.\n" +
       "  → set LIVING_AVATAR_RELEASE_DIR or pass the release dir to include MIRA.",
   );
 }

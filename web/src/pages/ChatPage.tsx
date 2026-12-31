@@ -399,7 +399,7 @@ export default function ChatPage() {
   })
   const avatarPrefs   = currentUser?.living_avatar_prefs
   const avatarActive  = !!instanceCfg?.living_avatar?.enabled && !!avatarPrefs?.enabled
-  const avatarHostUrl = instanceCfg?.living_avatar?.host_page_url ?? '/living-avatar/1.1.0/host-3d.html'
+  const avatarHostUrl = instanceCfg?.living_avatar?.host_page_url ?? '/living-avatar/1.1.1/host-3d.html'
   const avatarCaptions: 'off' | 'on' = avatarPrefs?.captions === 'on' ? 'on' : 'off'
   const avatarCharacter = avatarPrefs?.character || 'mira'
   const avatarEdge = avatarPrefs?.edge || 'none'
